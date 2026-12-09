@@ -97,7 +97,7 @@ body{
 /* ---------- lattice ---------- */
 .pane{
   position:relative; z-index:10;
-  max-width:96ch; margin:0 auto;
+  max-width:1280px; margin:0 auto;
   padding-left:var(--pad-l); padding-right:var(--pad-r);
 }
 section{ padding-top:var(--gut); padding-bottom:var(--gut); }
@@ -1447,3 +1447,89 @@ a.ev:hover .ev-go{ color:var(--signal); }
 
 /* story dots sit level with the year, not above it */
 .trace.story .st-ch::before{ top:calc(var(--gut) + .55rem); }
+
+/* ==========================================================
+   WIDE LAYOUT
+   The page uses the screen; paragraphs keep a reading
+   measure. On wide screens each section gets a margin rail:
+   a section number and its label, pinned while you read.
+   ========================================================== */
+.tagline{ max-width:64ch; }
+.st-main{ max-width:none; }
+.st-p{ max-width:70ch; }
+.st-main .ev{ max-width:860px; }
+
+@media (min-width:1100px){
+  section.pane:not(#hero){
+    display:grid;
+    grid-template-columns:200px minmax(0, 1fr);
+    column-gap:clamp(40px, 5vw, 88px);
+    align-items:start;
+  }
+  section.pane:not(#hero) > *{ grid-column:2; }
+  section.pane:not(#hero) > .eyebrow{
+    grid-column:1; grid-row:1 / span 40;
+    position:sticky; top:calc(var(--cell) * 3.4);
+    margin:0; padding-top:.2rem;
+    transform:none !important;          /* the rail is pinned, not parallaxed */
+    line-height:1.7;
+  }
+  section.pane:not(#hero) > .eyebrow::before{
+    display:block; margin-bottom:.35rem;
+    font-family:var(--tube); font-size:3.2rem; line-height:.9;
+    letter-spacing:0; color:var(--phosphor);
+    text-shadow:0 0 18px rgba(255,163,26,.35);
+  }
+  #findings-sec > .eyebrow::before{ content:"01"; }
+  #skills-sec   > .eyebrow::before{ content:"02"; }
+  #trace-sec    > .eyebrow::before{ content:"03"; }
+  #recon-sec    > .eyebrow::before{ content:"04"; }
+  #replay-sec   > .eyebrow::before{ content:"05"; }
+  #contact-sec  > .eyebrow::before{ content:"06"; }
+  section.pane:not([id]) > .eyebrow::before{ content:">_"; color:var(--signal); text-shadow:0 0 18px rgba(77,224,208,.3); }
+  section.pane:not(#hero) > .eyebrow::after{
+    content:""; display:block; width:48px; height:1px; margin-top:.8rem;
+    background:var(--phosphor-dim);
+  }
+  /* hero: a wider stage, text on the left, the solid on the right */
+  #hero .callsign{ font-size:clamp(4rem, 11vw, 12.5rem); }
+  #hero .tagline{ max-width:58ch; }
+
+  /* capabilities: two columns of groups */
+  .skills{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--cell) var(--gut); }
+  .sk-row{ grid-template-columns:13ch minmax(0, 1fr); }
+  .sk-g{ white-space:nowrap; letter-spacing:.2em; }
+
+  /* replay: the log and its verdicts side by side */
+  #replay{
+    display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-areas:"bar bar" "log out" "log sum" "act act";
+    column-gap:var(--gut);
+  }
+  #replay .rp-bar{ grid-area:bar; }
+  #rp-log{ grid-area:log; max-height:calc(var(--cell) * 16); }
+  #rp-out{ grid-area:out; margin-top:0; }
+  #rp-sum{ grid-area:sum; }
+  #replay .rp-act{ grid-area:act; }
+  #rp-out li{ grid-template-columns:3.5ch minmax(0, 1fr) 12ch; gap:var(--cell); }
+  #rp-out .rp-v{ letter-spacing:.12em; }
+
+  /* story: the index runs in two columns */
+  .st-index{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); grid-template-rows:repeat(3, auto); grid-auto-flow:column; column-gap:var(--gut); }
+  .st-index li{ border-bottom:1px solid var(--phosphor-ash); }
+}
+@media (min-width:1600px){
+  .pane{ max-width:1400px; }
+}
+
+/* ==========================================================
+   REFINE: legibility over the horizon band.
+   The field stays exactly as bright; only the small and dim
+   text gets a dark halo so it separates from the glow behind.
+   ========================================================== */
+#rp-log div{ text-indent:0; }
+.sk-g, .rp-stage, #rp-log div, .st-p, .tagline, #rp-out small,
+section.pane:not(#hero) p{
+  text-shadow:0 0 2px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.75);
+}
+.sk-g{ color:var(--phosphor); opacity:.72; }

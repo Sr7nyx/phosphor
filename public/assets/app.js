@@ -319,14 +319,43 @@
     var SEG = new Float32Array(30 * 4);
     var WIRE_ON = 1;
 
+    /* Where the solid lives. On the hero it floats top-right. Past the hero,
+       on wide screens it docks into the empty margin rail, under the section
+       number, so it never sits on content. Coordinates are the shader's:
+       x from screen centre in units of height, y up from centre. */
+    var DOCK = { x: 0, y: 0.26, r: 0.115, glow: 1 };
+    var WX = null, WY = 0.26, WR = 0.115;
+    function dockWire() {
+      var vw = innerWidth || 1, vh = innerHeight || 1, asp = vw / vh;
+      var pastHero = (window.pageYOffset || 0) > vh * 0.45;
+      if (vw < 720) {
+        DOCK = { x: asp * 0.22, y: 0.34, r: 0.075, glow: pastHero ? 0 : 1 };
+      } else if (!pastHero) {
+        DOCK = { x: asp * 0.30, y: 0.26, r: 0.115, glow: 1 };
+      } else if (vw >= 1100) {
+        var rail = document.querySelector('section.pane:not(#hero) > .eyebrow');
+        var r = rail ? rail.getBoundingClientRect() : null;
+        var px = r ? r.left + Math.min(r.width, 200) / 2 : vw * 0.12;
+        DOCK = { x: (px - vw / 2) / vh, y: -0.17, r: 0.072, glow: 0.62 };
+      } else {
+        DOCK = { x: asp * 0.30, y: 0.26, r: 0.115, glow: 0 };   // no rail: leave
+      }
+      if (WX === null) { WX = DOCK.x; WY = DOCK.y; WR = DOCK.r; }
+    }
+    addEventListener('scroll', dockWire, { passive: true });
+    addEventListener('resize', dockWire, { passive: true });
+    dockWire();
+
     function projectWire(t) {
       var cy = Math.cos(t * 0.23), sy = Math.sin(t * 0.23);
       var cx = Math.cos(t * 0.17), sx = Math.sin(t * 0.17);
       var asp = W / Math.max(H, 1);
-      var narrow = innerWidth < 720;
-      var cxp = narrow ? asp * 0.22 : asp * 0.30;
-      var cyp = narrow ? 0.34 : 0.26;                 // phones: smaller, higher, out of the text
-      var R = (narrow ? 0.075 : 0.115) + Math.sin(t * 0.7) * 0.004;
+      // position and size glide toward wherever dockWire() says the solid belongs
+      WX += (DOCK.x - WX) * 0.05;
+      WY += (DOCK.y - WY) * 0.05;
+      WR += (DOCK.r - WR) * 0.05;
+      var cxp = WX, cyp = WY;
+      var R = WR + Math.sin(t * 0.7) * 0.004;
       var n = Math.min(EDGES.length, 30);
       for (var i = 0; i < n; i++) {
         for (var k = 0; k < 2; k++) {
@@ -447,8 +476,9 @@
         gl.uniform4fv(U.sceneSeg, SEG);
         gl.uniform1f(U.sceneSgN, segN);
         // on phones the solid only belongs to the hero; it fades out as content arrives
-        var wireTarget = (innerWidth < 720 && (window.pageYOffset || 0) > innerHeight * 0.45) ? 0 : 1;
-        WIRE_ON += (wireTarget - WIRE_ON) * 0.06;
+        // the solid belongs to the hero. Past it, it dims to an ambient glow on
+        // wide screens so it never sits on content, and leaves entirely on phones.
+        WIRE_ON += (DOCK.glow - WIRE_ON) * 0.06;
         gl.uniform1f(U.sceneWir, WIRE_ON);
       });
 
@@ -917,7 +947,12 @@
       var d = document.createElement('div');
       d.className = step.t;
       if (step.t === 'gap') d.innerHTML = '&nbsp;';
-      else d.textContent = step.x;
+      else {
+        // hanging indent: wrapped lines stay under their own column
+        var lead = (step.x.match(/^ */) || [''])[0].length;
+        d.textContent = step.x.slice(lead);
+        if (lead) { d.style.paddingLeft = lead + 'ch'; }
+      }
       log.appendChild(d);
       log.scrollTop = log.scrollHeight;
     }
@@ -1219,11 +1254,20 @@
       if (heroEl) {
         var hr = heroEl.getBoundingClientRect();
         var heroDominant = hr.bottom > vh * 0.72;
-        nav.classList.toggle('tuck', heroDominant);
+        // while reading downward, the panel steps aside; it comes back
+        // the moment you scroll up, pause, or reach the end of the page
+        var y = doc.scrollTop, down = y > lastY + 2, atEnd = y > max - vh * 0.25;
+        clearTimeout(skIdle);
+        if (down && !atEnd && !heroDominant) {
+          nav.classList.add('tuck');
+          skIdle = setTimeout(function () { nav.classList.remove('tuck'); }, 900);
+        } else if (y < lastY - 2 || atEnd || heroDominant) {
+          nav.classList.toggle('tuck', heroDominant);
+        }
       }
       lastY = doc.scrollTop;
     }
-    var lastY = 0;
+    var lastY = 0, skIdle = 0;
     function onScroll() { if (!ticking) { ticking = true; requestAnimationFrame(update); } }
     addEventListener('scroll', onScroll, { passive: true });
     addEventListener('resize', onScroll, { passive: true });
@@ -1322,7 +1366,8 @@
      ======================================================== */
   (function parallax() {
     if (REDUCE) return;
-    var eyebrows = [].slice.call(document.querySelectorAll('.pane > .eyebrow'));
+    var eyebrows = [].slice.call(document.querySelectorAll('.pane > .eyebrow'))
+      .filter(function (e) { return !(matchMedia('(min-width:1100px)').matches && e.parentNode.id !== 'hero'); });
     var heroEl   = document.getElementById('hero');
     var callsign = document.querySelector('.callsign');
     var typed    = document.getElementById('typed');
