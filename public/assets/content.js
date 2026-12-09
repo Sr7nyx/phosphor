@@ -48,7 +48,7 @@ window.PHOSPHOR = {
   hero: {
     typed: [
       '$ whoami',
-      '  sunterresaa sankar \u2014 penetration tester \u00b7 open to roles',
+      '  sunterresaa sankar \u2014 junior security consultant \u00b7 al ain it consultants',
       '$ focus --list',
       '  web + api testing. vulnerability triage. llm pipeline security.',
       '$ scope --status',
@@ -62,7 +62,7 @@ window.PHOSPHOR = {
      ------------------------------------------------------ */
   commands: {
     whoami: [
-      'sunterresaa sankar \u2014 penetration tester \u00b7 open to roles',
+      'sunterresaa sankar \u2014 junior security consultant \u00b7 al ain it consultants',
       'previously airasia (k-youth) \u00b7 merchantrade asia',
       'bcs (hons) cybersecurity, multimedia university \u00b7 cgpa 3.60',
       'comptia tech+ \u00b7 huawei hcia-security v4.0 \u00b7 hcia-ai v3.5'
@@ -119,8 +119,8 @@ window.PHOSPHOR = {
       note: 'national talent programme \u2014 industry readiness across security + governance', state: 'up' },
     { t: '[  0x41495241]', when: 'Apr \u2013 Aug 2026', what: 'Penetration Tester', where: 'AirAsia \u00b7 via K-Youth',
       note: 'weekly VA + manual web testing on production \u00b7 triage \u00b7 remediation to close', state: 'up' },
-    { t: '[  now.online]', when: 'Sep 2026 \u2192', what: 'Open to roles', where: 'penetration testing \u00b7 vulnerability management \u00b7 AI security',
-      note: '<b>AEVP</b> writeup published \u00b7 <b>vapt.console</b> live', state: 'active' }
+    { t: '[  now.online]', when: 'Nov 2026 \u2192', what: 'Junior Security Consultant', where: 'AL AiN IT Consultants',
+      note: 'WASA for government-sector clients \u00b7 CVSS v4.0 \u00b7 wrote the department\u2019s first Security Assessment SOP', state: 'active' }
   ],
 
   /* story ---------------------------------------------------
@@ -186,8 +186,26 @@ window.PHOSPHOR = {
               addr: 'github.com/Sr7nyx/aevp-range/WRITEUP.md', src: 'aevp · method writeup · 28 sep 2026',
               quote: 'the negative control held at 0 of 399 benign twins (false-positive rate below 0.95% at 95% confidence)' } },
 
-    { id: 'now', year: 'Nov 2026', title: 'now', state: 'active',
-      body: 'Open to roles in penetration testing, vulnerability management and AI security. CompTIA Tech+, Huawei HCIA-Security and HCIA-AI. Same question as the final-year project, better tools for answering it.',
+    { id: 'alain', year: 'Nov 2026', title: 'writing the method down', state: 'up',
+      body: 'Junior Security Consultant at AL AiN IT Consultants since November 2026, running web application security assessments for government-sector clients against the OWASP Top 10:2025 and the API Security Top 10. Every finding is validated, scored with CVSS v4.0, mapped to OWASP and CWE, and reported with proof-of-concept evidence and a specific fix. Every fix is retested in a Post Review until it closes. The department was new, so its first Security Assessment SOP was mine to write. I also help assess candidates for Senior Security Consultant roles and am leading AI-assisted improvements to the Security Posture Assessment programme.',
+      card: { kind: 'sample', src: 'outline only \u00b7 not the SOP itself \u00b7 no client data',
+              code: '# how an engagement runs\n' +
+                    'scope       client RFI, targets agreed\n' +
+                    'authorise   written authorisation before any testing\n' +
+                    'test        over VPN, inside the rules of engagement\n' +
+                    'tools       Burp Suite Pro \u00b7 OWASP ZAP \u00b7 command line\n' +
+                    'evidence    handled as the SOP sets out\n' +
+                    'qa          sign-off before anything reaches the client\n' +
+                    'report      CVSS v4.0 \u00b7 OWASP + CWE \u00b7 PoC \u00b7 specific fix\n' +
+                    'retest      Post Review, tracked to closure\n' +
+                    '\n' +
+                    '# services the SOP covers\n' +
+                    'assess      VA \u00b7 host OS \u00b7 database \u00b7 WASA\n' +
+                    'pentest     mobile app \u00b7 internal \u00b7 external',
+              note: 'The shape of an engagement, not the SOP itself. No client, system or finding appears here.' } },
+
+    { id: 'now', year: 'Dec 2026', title: 'now', state: 'active',
+      body: 'Security consultant by day; vapt.console and AEVP stay public and keep evolving. CompTIA Tech+, Huawei HCIA-Security and HCIA-AI. Same question as the final-year project, better tools for answering it.',
       card: { kind: 'record', url: 'https://www.credly.com/badges/1724f773-3408-4b68-a224-3441fc3c8075/public_url',
               addr: 'credly.com/badges/1724f773…', src: 'credly · verified credential',
               fields: [['badge', 'CompTIA Tech+ Certification'], ['issued to', 'Sunterresaa Sankar'], ['issuer', 'CompTIA'], ['passed', '19 Sep 2026']] } }
