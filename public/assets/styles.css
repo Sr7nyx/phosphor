@@ -567,9 +567,7 @@ footer{
   width:3px; height:var(--fill, 0%);
   background:linear-gradient(to bottom,
     var(--signal) 0%, var(--phosphor) 40%, var(--phosphor) 100%);
-  box-shadow:0 0 8px var(--phosphor);
-  transition:height .12s linear;
-  will-change:height;
+  box-shadow:0 0 8px var(--phosphor);   /* --fill is scrubbed by ScrollTrigger */
 }
 .tr-row{
   display:grid;
@@ -697,12 +695,9 @@ html::-webkit-scrollbar{ display:none; }   /* WebKit / Blink */
   width:max-content; max-width:calc(100vw - var(--edge) * 2);
   perspective:900px;                 /* the room the panel sits in */
   perspective-origin:50% 130%;       /* viewer is below, looking up at it */
-  transition:opacity .3s ease, transform .3s ease;
 }
-#softkeys.tuck{
-  transform:translateX(-50%) translateY(calc(100% + var(--cell) * 2));
-  opacity:0; pointer-events:none;
-}
+/* GSAP slides it away and back; the class only stops stray clicks */
+#softkeys.tuck{ pointer-events:none; }
 
 /* the panel itself - tilted back, so you read it at an angle */
 .sk-panel{
@@ -1214,7 +1209,7 @@ section:focus{ outline:none; }
 .cs-notes li.lit, .cs-notes li:hover{ border-left-color:var(--signal); background:color-mix(in srgb, var(--signal) 6%, transparent); }
 
 :root.case-open body{ overflow:hidden; }
-:root.case-open #softkeys{ opacity:0; pointer-events:none; }
+:root.case-open #softkeys{ visibility:hidden; pointer-events:none; }
 
 @media (max-width:640px){
   .case-panel{ inset:0; border:0; }
@@ -1409,35 +1404,16 @@ a.ev:hover .ev-go{ color:var(--signal); }
 
 /* ==========================================================
    REVEAL - each period powers on as you reach it.
-   Order: rail dot pings, year flashes in like a CRT line,
-   then heading, text, and the record wipes open.
-   Hidden only when the reveal class is set by JS, so the
-   content is never lost without scripting.
+   A GSAP timeline runs the order (year flashes in like a
+   CRT line, then heading, text, and the record wipes open);
+   CSS only holds the parts dark until then. Hidden only when
+   the reveal class is set by JS, so the content is never
+   lost without scripting.
    ========================================================== */
 .trace.story.reveal .st-ch .st-y,
 .trace.story.reveal .st-ch .st-h,
 .trace.story.reveal .st-ch .st-p,
 .trace.story.reveal .st-ch .ev{ opacity:0; }
-
-.trace.story.reveal .st-ch.in .st-y{ animation:st-year .55s cubic-bezier(.2,.8,.25,1) both; }
-.trace.story.reveal .st-ch.in .st-h{ animation:st-rise .5s cubic-bezier(.2,.8,.25,1) .16s both; }
-.trace.story.reveal .st-ch.in .st-p{ animation:st-rise .55s cubic-bezier(.2,.8,.25,1) .30s both; }
-.trace.story.reveal .st-ch.in .ev{  animation:st-wipe .65s cubic-bezier(.2,.75,.25,1) .48s both; }
-
-@keyframes st-year{
-  0%  { opacity:0; transform:scaleY(.04) translateX(-10px); filter:brightness(3) blur(1px); }
-  35% { opacity:1; transform:scaleY(.18) translateX(-4px); filter:brightness(2.2); }
-  100%{ opacity:1; transform:none; filter:none; }
-}
-@keyframes st-rise{
-  from{ opacity:0; transform:translateY(16px); }
-  to  { opacity:1; transform:none; }
-}
-@keyframes st-wipe{
-  0%  { opacity:0; clip-path:inset(0 0 100% 0); transform:translateY(10px) scale(.985); }
-  20% { opacity:1; }
-  100%{ opacity:1; clip-path:inset(0 0 0 0); transform:none; }
-}
 .trace.story .st-y{ transform-origin:0 50%; }
 
 /* the rail dot pings once when its period arrives */
@@ -1451,9 +1427,6 @@ a.ev:hover .ev-go{ color:var(--signal); }
 @keyframes st-ping{
   0%  { opacity:.9; transform:scale(1); }
   100%{ opacity:0;  transform:scale(5); }
-}
-@media (prefers-reduced-motion:reduce){
-  :root:not([data-motion="force"]) .trace.story.reveal .st-ch *{ opacity:1; animation:none; }
 }
 
 /* story dots sit level with the year, not above it */

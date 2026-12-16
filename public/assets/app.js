@@ -1,6 +1,7 @@
 /* ==========================================================
    PHOSPHOR — portfolio runtime
-   No dependencies. No network calls. No storage.
+   One dependency, self-hosted: GSAP + ScrollTrigger (assets/vendor).
+   No network calls. No storage.
    ========================================================== */
 (function () {
   'use strict';
@@ -11,6 +12,16 @@
   var FORCE_MOTION = document.documentElement.getAttribute('data-motion') === 'force';
   var REDUCE = !FORCE_MOTION && matchMedia('(prefers-reduced-motion: reduce)').matches;
   var COARSE = matchMedia('(pointer: coarse)').matches;
+
+  // GSAP + ScrollTrigger are self-hosted in assets/vendor and load first.
+  // Without them the page still renders, just in its finished state.
+  var gsap = window.gsap, ST = window.ScrollTrigger;
+  var G_OK = !!(gsap && ST);
+  var MOTION = G_OK && !REDUCE;
+  if (G_OK) { gsap.registerPlugin(ST); ST.config({ ignoreMobileResize: true }); }
+  // responsive motion is built per layout and reverted when the layout changes
+  var MM = MOTION ? gsap.matchMedia() : null;
+  var BP = { wide: '(min-width:1100px)', narrow: '(max-width:1099.98px)' };
 
 
   /* ========================================================
@@ -264,8 +275,7 @@
     /* Adaptive quality. Phones throttle hard; measure and back off
        rather than shipping one fixed resolution to every device. */
     // section-aware field: the tube behaves differently per section
-    var MODE  = { dense: 1.0, sweep: 1.0, horiz: 0.10 };   // live, lerped
-    var TARGET= { dense: 1.0, sweep: 1.0, horiz: 0.10 };
+    var MODE  = { dense: 1.0, sweep: 1.0, horiz: 0.10 };   // live, eased by GSAP
     var SECTIONS = {
       'hero':         { dense: 1.00, sweep: 1.00, horiz: 0.10 },
       'findings-sec': { dense: 1.55, sweep: 0.70, horiz: 0.07 },
@@ -273,22 +283,16 @@
       'trace-sec':    { dense: 0.80, sweep: 0.42, horiz: 0.03 },
       'replay-sec':   { dense: 2.00, sweep: 1.60, horiz: 0.05 }
     };
-    (function watchSections(){
-      var ids = Object.keys(SECTIONS);
-      function pickSection(){
-        var vh = innerHeight || 800, best = null, bestArea = 0;
-        ids.forEach(function(id){
-          var el = document.getElementById(id); if (!el) return;
-          var r = el.getBoundingClientRect();
-          var vis = Math.max(0, Math.min(vh, r.bottom) - Math.max(0, r.top));
-          if (vis > bestArea) { bestArea = vis; best = id; }
-        });
-        if (best) TARGET = SECTIONS[best];
-      }
-      addEventListener('scroll', pickSection, { passive: true });
-      addEventListener('resize', pickSection, { passive: true });
-      pickSection();
-    })();
+    // the section crossing mid-screen sets the field's target; GSAP eases toward it
+    if (G_OK) Object.keys(SECTIONS).forEach(function (id) {
+      var el = document.getElementById(id); if (!el) return;
+      var t = SECTIONS[id];
+      ST.create({ trigger: el, start: 'top center', end: 'bottom center',
+        onToggle: function (s) {
+          if (s.isActive) gsap.to(MODE, { dense: t.dense, sweep: t.sweep, horiz: t.horiz,
+                                          duration: 1.4, ease: 'power3.out', overwrite: true });
+        } });
+    });
 
     /* Vector solid: an icosahedron stroked as line segments and drawn
        INTO the scene pass, so it decays and blooms through the same
@@ -317,14 +321,19 @@
       D.forEach(function(e){ if (e[2] < min * 1.05) EDGES.push([e[0], e[1]]); });
     })();
     var SEG = new Float32Array(30 * 4);
-    var WIRE_ON = 1;
 
     /* Where the solid lives. On the hero it floats top-right. Past the hero,
        on wide screens it docks into the empty margin rail, under the section
        number, so it never sits on content. Coordinates are the shader's:
        x from screen centre in units of height, y up from centre. */
     var DOCK = { x: 0, y: 0.26, r: 0.115, glow: 1 };
-    var WX = null, WY = 0.26, WR = 0.115;
+    var WIRE = { x: null, y: 0.26, r: 0.115, g: 1 };   // live values the shader reads
+    var QT = null, LAST = {};
+    function glide(k, v) {
+      if (LAST[k] === v) return;                 // only retarget when the dock moves
+      LAST[k] = v;
+      if (QT) QT[k](v); else WIRE[k] = v;
+    }
     function dockWire() {
       var vw = innerWidth || 1, vh = innerHeight || 1, asp = vw / vh;
       var pastHero = (window.pageYOffset || 0) > vh * 0.45;
@@ -340,22 +349,39 @@
       } else {
         DOCK = { x: asp * 0.30, y: 0.26, r: 0.115, glow: 0 };   // no rail: leave
       }
-      if (WX === null) { WX = DOCK.x; WY = DOCK.y; WR = DOCK.r; }
+      if (WIRE.x === null) {
+        WIRE.x = DOCK.x; WIRE.y = DOCK.y; WIRE.r = DOCK.r;
+        if (G_OK) QT = {
+          x: gsap.quickTo(WIRE, 'x', { duration: 1.0, ease: 'power3.out' }),
+          y: gsap.quickTo(WIRE, 'y', { duration: 1.0, ease: 'power3.out' }),
+          r: gsap.quickTo(WIRE, 'r', { duration: 1.0, ease: 'power3.out' }),
+          g: gsap.quickTo(WIRE, 'g', { duration: 0.9, ease: 'power2.out' })
+        };
+      }
+      glide('x', DOCK.x); glide('y', DOCK.y); glide('r', DOCK.r); glide('g', DOCK.glow);
     }
-    addEventListener('scroll', dockWire, { passive: true });
-    addEventListener('resize', dockWire, { passive: true });
+    var VEL = 0;                 // smoothed scroll velocity, 0..1
+    var VEL_RAW = 0;             // last frame's target
+    if (G_OK) {
+      // one page-length trigger feeds the dock and the velocity effects
+      ST.create({ start: 0, end: 'max', onUpdate: function (s) {
+        VEL_RAW = Math.min(1, Math.abs(s.getVelocity()) / 2200);   // ~2.2px/ms saturates
+        dockWire();
+      } });
+      ST.addEventListener('refresh', dockWire);
+    } else {
+      addEventListener('scroll', dockWire, { passive: true });
+      addEventListener('resize', dockWire, { passive: true });
+    }
     dockWire();
 
     function projectWire(t) {
       var cy = Math.cos(t * 0.23), sy = Math.sin(t * 0.23);
       var cx = Math.cos(t * 0.17), sx = Math.sin(t * 0.17);
       var asp = W / Math.max(H, 1);
-      // position and size glide toward wherever dockWire() says the solid belongs
-      WX += (DOCK.x - WX) * 0.05;
-      WY += (DOCK.y - WY) * 0.05;
-      WR += (DOCK.r - WR) * 0.05;
-      var cxp = WX, cyp = WY;
-      var R = WR + Math.sin(t * 0.7) * 0.004;
+      // position and size are eased by quickTo toward wherever dockWire() says
+      var cxp = WIRE.x, cyp = WIRE.y;
+      var R = WIRE.r + Math.sin(t * 0.7) * 0.004;
       var n = Math.min(EDGES.length, 30);
       for (var i = 0; i < n; i++) {
         for (var k = 0; k < 2; k++) {
@@ -370,20 +396,8 @@
       return n;
     }
 
-    var VEL = 0;                 // smoothed scroll velocity, 0..1
-    var VEL_RAW = 0;             // last frame's target
     var FX = 1;                  // 1 velocity-bloom | 2 beam-rate | 3 sync-tear | 0 off
     window.__setFieldFx = function (n) { FX = n | 0; };
-    (function scrollVel(){
-      var lastY = window.pageYOffset || 0, lastT = performance.now();
-      addEventListener('scroll', function(){
-        var y = window.pageYOffset || 0, now = performance.now();
-        var dt = Math.max(16, now - lastT);
-        var v = Math.abs(y - lastY) / dt;            // px per ms
-        VEL_RAW = Math.min(1, v / 2.2);              // normalise; ~2.2px/ms saturates
-        lastY = y; lastT = now;
-      }, { passive: true });
-    })();
         var TINT = new Float32Array([1.0, 0.615, 0.10]);   // amber default
     window.__setFieldTint = function (r, g, b) { TINT[0] = r; TINT[1] = g; TINT[2] = b; };
     // pull whatever theme CSS is already applied, so the very first frame
@@ -456,9 +470,6 @@
       VEL += (VEL_RAW - VEL) * 0.18;          // attack toward target
       VEL_RAW *= 0.90;                        // target bleeds off when not scrolling
       if (VEL < 0.001) VEL = 0;
-      MODE.dense += (TARGET.dense - MODE.dense) * 0.035;
-      MODE.sweep += (TARGET.sweep - MODE.sweep) * 0.035;
-      MODE.horiz += (TARGET.horiz - MODE.horiz) * 0.035;
 
       gl.bindVertexArray(vao);
       gl.viewport(0, 0, W, H);
@@ -475,11 +486,9 @@
         var segN = projectWire(t);
         gl.uniform4fv(U.sceneSeg, SEG);
         gl.uniform1f(U.sceneSgN, segN);
-        // on phones the solid only belongs to the hero; it fades out as content arrives
         // the solid belongs to the hero. Past it, it dims to an ambient glow on
         // wide screens so it never sits on content, and leaves entirely on phones.
-        WIRE_ON += (DOCK.glow - WIRE_ON) * 0.06;
-        gl.uniform1f(U.sceneWir, WIRE_ON);
+        gl.uniform1f(U.sceneWir, WIRE.g);
       });
 
       var prev = acc[cur], next = acc[1 - cur]; cur = 1 - cur;
@@ -675,29 +684,15 @@
           '<div class="st-main"><h3 class="st-h">' + sesc(c.title) + '</h3>' +
           '<p class="st-p">' + sesc(c.body) + '</p>' + card(c.card) + '</div></li>';
       }).join('');
-      // reveal: a chapter powers on as the reader reaches it, in sequence
-      if (!REDUCE && 'IntersectionObserver' in window) {
-        host.classList.add('reveal');
-        var rio = new IntersectionObserver(function (es) {
-          es.forEach(function (en) {
-            if (!en.isIntersecting) return;
-            en.target.classList.add('in');
-            rio.unobserve(en.target);
-          });
-        }, { rootMargin: '0px 0px -16% 0px', threshold: 0.08 });
-        [].forEach.call(host.querySelectorAll('.st-ch'), function (li) { rio.observe(li); });
-      }
-      // keep the index in step with the chapter being read
-      if (idx && 'IntersectionObserver' in window) {
+      // keep the index in step with the chapter crossing mid-screen
+      if (idx && G_OK) {
         var ib = [].slice.call(idx.querySelectorAll('button'));
-        var cio = new IntersectionObserver(function (es) {
-          es.forEach(function (en) {
-            if (!en.isIntersecting) return;
-            var id = en.target.id.replace(/^ch-/, '');
-            ib.forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-ch') === id); });
-          });
-        }, { rootMargin: '-45% 0px -50% 0px' });
-        [].forEach.call(host.querySelectorAll('.st-ch'), function (li) { cio.observe(li); });
+        [].forEach.call(host.querySelectorAll('.st-ch'), function (li) {
+          var id = li.id.replace(/^ch-/, '');
+          ST.create({ trigger: li, start: 'top 55%', end: 'bottom 50%', onToggle: function (s) {
+            if (s.isActive) ib.forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-ch') === id); });
+          } });
+        });
       }
     } else host.innerHTML = rows.map(function (r) {
       return '<li class="tr-row" data-state="' + (r.state || 'up') + '">' +
@@ -711,35 +706,41 @@
       '</li>';
     }).join('');
 
-    if (REDUCE) { host.style.setProperty('--fill', '100%'); return; }
-
     var items = [].slice.call(host.querySelectorAll('.tr-row'));
-    var ticking = false;
-
-    function update() {
-      ticking = false;
-      var box = host.getBoundingClientRect();
-      var vh = window.innerHeight || document.documentElement.clientHeight;
-      // 0 when the trace top hits mid-viewport, 1 when its bottom does
-      var anchor = vh * 0.62;
-      var span = box.height;
-      var travelled = anchor - box.top;
-      var frac = span > 0 ? Math.max(0, Math.min(1, travelled / span)) : 0;
-      host.style.setProperty('--fill', (frac * 100).toFixed(2) + '%');
-
-      // light each dot once the beam has reached its centre
-      var beamY = box.top + span * frac;
-      items.forEach(function (li) {
-        var r = li.getBoundingClientRect();
-        var dotY = r.top + Math.min(r.height, 48) * 0.5;
-        li.classList.toggle('lit', dotY <= beamY + 2);
-      });
+    if (!MOTION) {                       // static: the whole trace is already lit
+      host.style.setProperty('--fill', '100%');
+      items.forEach(function (li) { li.classList.add('lit'); });
+      return;
     }
+    if (host.classList.contains('story')) host.classList.add('reveal');
 
-    function onScroll() { if (!ticking) { ticking = true; requestAnimationFrame(update); } }
-    addEventListener('scroll', onScroll, { passive: true });
-    addEventListener('resize', onScroll, { passive: true });
-    update();
+    MM.add(BP, function () {
+      // the beam fills the spine as the trace passes the 62% line
+      gsap.fromTo(host, { '--fill': '0%' }, { '--fill': '100%', ease: 'none',
+        scrollTrigger: { trigger: host, start: 'top 62%', end: 'bottom 62%', scrub: 0.3 } });
+
+      items.forEach(function (li) {
+        // a dot lights once the beam reaches it, and dims again above it
+        ST.create({ trigger: li, start: 'top+=24 62%',
+          onEnter: function () { li.classList.add('lit'); },
+          onLeaveBack: function () { li.classList.remove('lit'); } });
+
+        if (!li.classList.contains('st-ch')) return;
+        // a chapter powers on in sequence: year, title, text, then its record
+        var yr = li.querySelector('.st-y'), hd = li.querySelector('.st-h'),
+            tx = li.querySelector('.st-p'), ev = li.querySelector('.ev');
+        var tl = gsap.timeline({ paused: true, defaults: { duration: 0.45, ease: 'expo.out' } });
+        if (yr) tl.fromTo(yr, { opacity: 0, scaleY: 0.04, filter: 'brightness(3) blur(1px)' },
+                              { opacity: 1, scaleY: 1, filter: 'brightness(1) blur(0px)' }, 0);
+        if (hd) tl.fromTo(hd, { opacity: 0, y: 12 }, { opacity: 1, y: 0 }, 0.08);
+        if (tx) tl.fromTo(tx, { opacity: 0, y: 12 }, { opacity: 1, y: 0 }, 0.16);
+        if (ev) tl.fromTo(ev, { opacity: 0, y: 8, clipPath: 'inset(0% 0% 100% 0%)' },
+                              { opacity: 1, y: 0, clipPath: 'inset(0% 0% 0% 0%)', duration: 0.55, ease: 'power3.out' }, 0.24);
+        tl.set([yr, ev].filter(Boolean), { clearProps: 'filter,clipPath' });
+        ST.create({ trigger: li, start: 'top 70%', once: true,
+          onEnter: function () { li.classList.add('in'); tl.play(); } });
+      });
+    });
   })();
 
   /* ========================================================
@@ -916,9 +917,11 @@
     var sect  = document.getElementById('replay-sec');
     if (!wrap || !DEMOS.length) { if (sect) sect.style.display = 'none'; return; }
 
-    var timers = [], stageEls = [], active = -1;
+    var tl = null, stageEls = [], active = -1;
 
-    function stop() { timers.forEach(clearTimeout); timers = []; }
+    // one timeline per run: every log line, stage and verdict is placed on it,
+    // so a restart or a tab switch kills the whole sequence in one call
+    function stop() { if (tl) { tl.kill(); tl = null; } }
 
     function clearBoard() {
       stop();
@@ -959,21 +962,19 @@
 
     function play(instant) {
       var demo = DEMOS[active];
+      instant = instant || !G_OK;
       clearBoard();
       btn.disabled = true;
       btn.textContent = instant ? 'replay' : 'running';
-      var at = 0;
-      demo.script.forEach(function (step) {
-        if (instant) { emit(step); return; }
-        at += step.d;
-        timers.push(setTimeout(function () { emit(step); }, at));
-      });
       var finish = function () {
         stageEls.forEach(function (el) { el.className = 'rp-stage done'; });
         btn.disabled = false; btn.textContent = 'replay';
       };
-      if (instant) finish();
-      else timers.push(setTimeout(finish, at + 400));
+      if (instant) { demo.script.forEach(emit); finish(); return; }
+      tl = gsap.timeline();
+      var at = 0;
+      demo.script.forEach(function (step) { at += step.d; tl.call(emit, [step], at / 1000); });
+      tl.call(finish, null, (at + 400) / 1000);
     }
 
     function select(i, autoplay) {
@@ -1029,16 +1030,9 @@
     select(0, false);
     btn.addEventListener('click', function () { play(REDUCE); });
 
-    if (REDUCE) { play(true); return; }
-    if ('IntersectionObserver' in window) {
-      var fired = false;
-      var io = new IntersectionObserver(function (es) {
-        es.forEach(function (e) {
-          if (e.isIntersecting && !fired) { fired = true; io.disconnect(); play(false); }
-        });
-      }, { threshold: 0.3 });
-      io.observe(wrap);
-    }
+    if (REDUCE || !G_OK) { play(true); return; }
+    // runs once, the first time the player is mostly on screen
+    ST.create({ trigger: wrap, start: 'top 80%', once: true, onEnter: function () { play(false); } });
   })();
 
 
@@ -1095,7 +1089,7 @@
         markup is destroyed.
      ======================================================== */
   (function decode() {
-    if (REDUCE || !('IntersectionObserver' in window)) return;
+    if (!MOTION) return;
 
     var SEL = ['.eyebrow', '.f-title', '.tr-what', '.rp-title', '.sk-g', '.callsign'];
     var GLYPHS = '01<>[]{}/\\|=+*#%$&@?!:;~^ABCDEF0123456789';
@@ -1135,27 +1129,10 @@
       });
     });
 
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (!e.isIntersecting) return;
-        io.unobserve(e.target);
-        run(e.target);
-      });
-    }, { threshold: 0.55, rootMargin: '0px 0px -8% 0px' });
-
-    targets.forEach(function (el) { io.observe(el); });
-
-    // findings and trace rows are built after this module runs;
-    // expose a hook so those renderers can register their own text.
-    window.__decodeWatch = function (root) {
-      SEL.forEach(function (sel) {
-        [].forEach.call((root || document).querySelectorAll(sel), function (el) {
-          if (el.children.length === 0 && el.textContent.trim() && !el.__dec) {
-            el.__dec = 1; io.observe(el);
-          }
-        });
-      });
-    };
+    // each line redraws once, as its middle crosses the lower edge of the tube
+    targets.forEach(function (el) {
+      ST.create({ trigger: el, start: 'center 92%', once: true, onEnter: function () { run(el); } });
+    });
   })();
 
   /* ========================================================
@@ -1219,11 +1196,23 @@
 
     });
 
-    /* active key + progress, throttled through rAF */
+    /* active key, progress and tuck: one page-length ScrollTrigger drives all three */
     var buttons = [].slice.call(list.querySelectorAll('button'));
-    var ticking = false;
-    function update() {
-      ticking = false;
+    var heroEl = document.getElementById('hero');
+    var tucked = null, skIdle = 0;
+
+    // the panel slides down out of the tube and back; first call is instant
+    function setTuck(t) {
+      if (t === tucked) return;
+      var first = tucked === null;
+      tucked = t;
+      nav.classList.toggle('tuck', t);           // pointer-events only; GSAP moves it
+      gsap.to(nav, { y: t ? nav.offsetHeight + 46 : 0, opacity: t ? 0 : 1,
+                     duration: first ? 0 : t ? 0.3 : 0.4,
+                     ease: t ? 'power3.in' : 'power3.out', overwrite: true });
+    }
+
+    function update(s) {
       var vh = innerHeight || 800, best = -1, bestVis = 0;
       KEYS.forEach(function (x, i) {
         var r = document.getElementById(x.id).getBoundingClientRect();
@@ -1247,30 +1236,27 @@
       var max = doc.scrollHeight - vh;
       if (fill) fill.style.width = max > 0 ? ((doc.scrollTop / max) * 100).toFixed(2) + '%' : '0%';
 
-      // The module is small and centred now, so it no longer needs to get
-      // out of the way on every scroll. It only hides while the hero is
-      // filling the screen, where it would compete with the callsign.
-      var heroEl = document.getElementById('hero');
-      if (heroEl) {
-        var hr = heroEl.getBoundingClientRect();
-        var heroDominant = hr.bottom > vh * 0.72;
-        // while reading downward, the panel steps aside; it comes back
-        // the moment you scroll up, pause, or reach the end of the page
-        var y = doc.scrollTop, down = y > lastY + 2, atEnd = y > max - vh * 0.25;
-        clearTimeout(skIdle);
-        if (down && !atEnd && !heroDominant) {
-          nav.classList.add('tuck');
-          skIdle = setTimeout(function () { nav.classList.remove('tuck'); }, 900);
-        } else if (y < lastY - 2 || atEnd || heroDominant) {
-          nav.classList.toggle('tuck', heroDominant);
-        }
-      }
-      lastY = doc.scrollTop;
+      // hidden while the hero fills the screen; while reading downward it steps
+      // aside, and comes back on scroll up, after a pause, or at the end
+      if (!MOTION || !heroEl) return;
+      var heroDominant = heroEl.getBoundingClientRect().bottom > vh * 0.72;
+      var atEnd = doc.scrollTop > max - vh * 0.25;
+      clearTimeout(skIdle);
+      if (heroDominant) setTuck(true);
+      else if (s && s.direction === 1 && !atEnd) {
+        setTuck(true);
+        skIdle = setTimeout(function () { setTuck(false); }, 900);
+      } else if (!s || s.direction === -1 || atEnd) setTuck(false);
     }
-    var lastY = 0, skIdle = 0;
-    function onScroll() { if (!ticking) { ticking = true; requestAnimationFrame(update); } }
-    addEventListener('scroll', onScroll, { passive: true });
-    addEventListener('resize', onScroll, { passive: true });
+
+    if (G_OK) {
+      if (MOTION) gsap.set(nav, { xPercent: -50, x: 0, y: 0 });   // GSAP owns the transform
+      ST.create({ start: 0, end: 'max', onUpdate: update });
+      ST.addEventListener('refresh', function () { update(); });
+    } else {
+      addEventListener('scroll', function () { update(); }, { passive: true });
+      addEventListener('resize', function () { update(); }, { passive: true });
+    }
     update();
 
 
@@ -1358,52 +1344,45 @@
   })();
 
   /* ========================================================
-     11. DEPTH PARALLAX
-         Section headers sit slightly further back than their
-         content and drift at a different rate. Small numbers
-         on purpose - the effect should be felt as space, not
-         noticed as movement.
+     11. SCROLL DEPTH + POWER-ON
+         Section labels sit slightly further back than their
+         content and drift at a different rate; the hero sinks
+         and dims as you leave it. On arrival, each section's
+         label (number, name and rule) powers on like a tube
+         line warming up: a bright soft flash that settles.
+         Built per layout and reverted when the layout changes.
      ======================================================== */
-  (function parallax() {
-    if (REDUCE) return;
-    var eyebrows = [].slice.call(document.querySelectorAll('.pane > .eyebrow'))
-      .filter(function (e) { return !(matchMedia('(min-width:1100px)').matches && e.parentNode.id !== 'hero'); });
-    var heroEl   = document.getElementById('hero');
+  if (MOTION) MM.add(BP, function (ctx) {
+    var wide = ctx.conditions.wide;
+
+    // labels drift; on wide screens the section rail is pinned, so only the hero's
+    [].forEach.call(document.querySelectorAll('.pane > .eyebrow'), function (el) {
+      if (wide && el.parentNode.id !== 'hero') return;
+      gsap.fromTo(el, { y: 7 }, { y: -7, ease: 'none',
+        scrollTrigger: { trigger: el, start: 'center bottom', end: 'center top', scrub: true } });
+    });
+
+    // the hero recedes: drops back and dims, rather than fading
+    var heroEl = document.getElementById('hero');
     var callsign = document.querySelector('.callsign');
-    var typed    = document.getElementById('typed');
-    if (!eyebrows.length && !heroEl) return;
-
-    var ticking = false;
-    function update() {
-      ticking = false;
-      var vh = innerHeight || 800;
-
-      // headers drift up slightly slower than the page
-      eyebrows.forEach(function (el) {
-        var r = el.getBoundingClientRect();
-        if (r.bottom < -80 || r.top > vh + 80) return;
-        var mid = (r.top + r.height / 2 - vh / 2) / vh;   // -0.5 .. 0.5
-        el.style.transform = 'translateY(' + (mid * 14).toFixed(1) + 'px)';
-      });
-
-      // hero recedes as you leave it: drops back and dims, rather than fading
-      if (heroEl && callsign) {
-        var hr = heroEl.getBoundingClientRect();
-        var out = Math.max(0, Math.min(1, -hr.top / (vh * 0.85)));
-        callsign.style.transform =
-          'translateY(' + (out * 46).toFixed(1) + 'px) scale(' + (1 - out * 0.06).toFixed(4) + ')';
-        callsign.style.opacity = (1 - out * 0.72).toFixed(3);
-        if (typed) {
-          typed.style.transform = 'translateY(' + (out * 74).toFixed(1) + 'px)';
-          typed.style.opacity = (1 - out * 0.9).toFixed(3);
-        }
-      }
+    var typed = document.getElementById('typed');
+    if (heroEl && callsign) {
+      var rec = gsap.timeline({ scrollTrigger: { trigger: heroEl, start: 'top top', end: '+=85%', scrub: 0.4 } });
+      rec.fromTo(callsign, { y: 0, scale: 1, opacity: 1 }, { y: 46, scale: 0.94, opacity: 0.28, ease: 'none' }, 0);
+      if (typed) rec.fromTo(typed, { y: 0, opacity: 1 }, { y: 74, opacity: 0.1, ease: 'none' }, 0);
     }
-    function onScroll() { if (!ticking) { ticking = true; requestAnimationFrame(update); } }
-    addEventListener('scroll', onScroll, { passive: true });
-    addEventListener('resize', onScroll, { passive: true });
-    update();
-  })();
+
+    // power-on: under 0.4s, brightness and blur only, no travel
+    [].forEach.call(document.querySelectorAll('section.pane:not(#hero) > .eyebrow'), function (el) {
+      gsap.set(el, { opacity: 0 });
+      var on = gsap.timeline({ paused: true })
+        .set(el, { opacity: 0.85, filter: 'brightness(2.4) blur(1.5px)' })
+        .to(el, { opacity: 0.3, duration: 0.06, ease: 'none' }, 0.06)
+        .to(el, { opacity: 1, filter: 'brightness(1) blur(0px)', duration: 0.26, ease: 'expo.out' })
+        .set(el, { clearProps: 'filter' });
+      ST.create({ trigger: el.parentNode, start: 'top 88%', once: true, onEnter: function () { on.play(); } });
+    });
+  });
 
   /* ========================================================
      12. PASSIVE RECON
@@ -1807,5 +1786,19 @@
         .map(function (n) { return String(n).length < 2 ? '0' + n : String(n); }).join(':');
     }, 1000);
   })();
+
+  /* ========================================================
+     13. REFRESH
+         Trigger positions are measured once; re-measure when
+         fonts, images or expanding content change the layout.
+     ======================================================== */
+  if (G_OK) {
+    var rt = 0;
+    var soon = function () { clearTimeout(rt); rt = setTimeout(function () { ST.refresh(); }, 150); };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
+    addEventListener('load', soon);
+    var tube = document.getElementById('tube');
+    if (tube && 'ResizeObserver' in window) new ResizeObserver(soon).observe(tube);
+  }
 
 })();
