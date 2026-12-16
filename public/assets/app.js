@@ -22,6 +22,10 @@
   // responsive motion is built per layout and reverted when the layout changes
   var MM = MOTION ? gsap.matchMedia() : null;
   var BP = { wide: '(min-width:1100px)', narrow: '(max-width:1099.98px)' };
+  // channel shutter shared by the boot hand-over and scroll tuning (section 11b)
+  var TUNE = { boot: 0, apply: function () {} };
+  // hooks into the field: burn a heading into the phosphor, degauss, story sync
+  var FIELD = { burn: function () {}, degauss: function () {}, acquire: function () {}, scope: 0 };
 
 
   /* ========================================================
@@ -88,128 +92,360 @@
       'in vec2 a; out vec2 v;',
       'void main(){ v = a*0.5+0.5; gl_Position = vec4(a,0.,1.); }'].join('\n');
 
-    var SCENE = ['#version 300 es',
-      'precision highp float;',
-      'in vec2 v; out vec4 o;',
-      'uniform vec2 uRes; uniform float uT; uniform float uVel; uniform float uFx;',
-      'uniform float uDense; uniform float uSweep; uniform float uHoriz;',
-      'uniform vec4 uSeg[30]; uniform float uSegN; uniform float uWire;',
-      'float segDist(vec2 p, vec2 a, vec2 b){',
-      '  vec2 pa = p - a, ba = b - a;',
-      '  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);',
-      '  return length(pa - ba * h);',
-      '}',
-      'float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }',
-      'void main(){',
-      '  vec2 p = (gl_FragCoord.xy - 0.5*uRes) / uRes.y;',
-      '  float horizon = uHoriz;',
-      '  float I = 0.0;',
-      '  float scroll = uT * 0.55;',
-      '  float beamRate = (7.0 + (uFx > 1.5 && uFx < 2.5 ? uVel * 26.0 : 0.0)) * uSweep;',
-      '  float sweepZ = scroll + mod(uT * beamRate, 62.0) + 1.5;',
-      '  if(p.y < horizon){',
-      '    float d = 1.0 / (horizon - p.y);',
-      '    vec2  g = vec2(p.x * d * 0.9, d + scroll) * uDense;',
-      '    float fade = exp(-d * 0.055) * 0.95;',
-      '    vec2  fr = abs(fract(g) - 0.5);',
-      '    float lw = 0.014 + d * 0.0016;',
-      '    float grid = max(smoothstep(lw, 0.0, fr.x), smoothstep(lw, 0.0, fr.y));',
-      '    I += grid * fade * 0.42;',
-      '    vec2  cell = floor(g);',
-      '    vec2  lp   = fract(g) - 0.5;',
-      '    float h    = hash(cell);',
-      '    if(h > 0.855){',
-      '      float node = smoothstep(0.085, 0.005, length(lp));',
-      '      float idle = 0.45 + 0.35 * sin(uT * 2.2 + h * 40.0);',
-      '      float dz   = cell.y + 0.5 - sweepZ;',
-      '      float lit  = exp(-dz * dz * 0.7);',
-      '      I += node * fade * (idle + lit * 4.2);',
-      '    }',
-      '    float dzb = g.y - sweepZ;',
-      '    I += exp(-dzb * dzb * 1.1)  * fade * 0.85;',
-      '    I += exp(-dzb * dzb * 0.06) * fade * 0.10;',
-      '  }',
-      '  I += exp(-abs(p.y - horizon) * 26.0) * 0.30;',
-      '  for(int i = 0; i < 7; i++){',
-      '    float fi = float(i);',
-      '    vec2 mp = vec2(',
-      '      fract(hash(vec2(fi, 7.0)) + uT * (0.006 + fi * 0.0015)) * 2.0 - 1.0,',
-      '      horizon + 0.04 + hash(vec2(fi, 19.0)) * 0.34);',
-      '    mp.x *= uRes.x / uRes.y * 0.5;',
-      '    I += smoothstep(0.006, 0.0, length(p - mp)) * 0.5;',
-      '  }',
-      '  if(uWire > 0.01){',
-      '    float w = 0.0;',
-      '    for(int i = 0; i < 30; i++){',
-      '      if(float(i) >= uSegN) break;',
-      '      vec4 sg = uSeg[i];',
-      '      float d = segDist(p, sg.xy, sg.zw);',
-      '      w += smoothstep(0.0055, 0.0, d) * 0.85;',
-      '      w += smoothstep(0.030, 0.0, d) * 0.10;',
-      '    }',
-      '    I += w * uWire;',
-      '  }',
-      '  o = vec4(vec3(I), 1.0);',
-      '}'].join('\n');
+    /* Six channel programmes share one scene shader. Each screen row
+       belongs to whichever section is behind it, so the background
+       changes exactly at the content's own section boundary, and that
+       boundary is drawn as the electron beam rewriting the screen.
+       uGate switches the alternative fly-through (gates) treatment. */
+    var SCENE = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform vec2 uRes; uniform float uT; uniform float uVel; uniform float uFx;
+uniform float uDense; uniform float uSweep; uniform float uHoriz;
+uniform vec4 uSeg[96]; uniform float uSegN; uniform float uWire; uniform vec3 uWC;
+uniform float uProg[3]; uniform vec2 uSeam; uniform float uScope;
+uniform float uGate; uniform float uTravel;
+float segDist(vec2 p, vec2 a, vec2 b){
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float ASP(){ return uRes.x / uRes.y; }
 
-    var PERSIST = ['#version 300 es',
-      'precision highp float;',
-      'in vec2 v; out vec4 o;',
-      'uniform sampler2D uScene, uPrev; uniform float uDecay;',
-      'void main(){',
-      '  float s = texture(uScene, v).r;',
-      '  float p = texture(uPrev , v).r * uDecay;',
-      '  o = vec4(vec3(max(s, p)), 1.0);',
-      '}'].join('\n');
+float gates(vec2 p, float horizon, float camZ){
+  float I = 0.0;
+  for(int k = 0; k < 9; k++){
+    float z = (float(k) + 1.0) * 10.0 - camZ;
+    if(z < 0.18 || z > 70.0) continue;
+    float s = 1.0 / z;
+    float yb = horizon - s, yt = horizon + 0.62 * s;
+    float xr = 1.35 * s / 0.9;
+    float dv = (p.y > yb && p.y < yt) ? abs(abs(p.x) - xr) : 1e3;
+    float dt = (abs(p.x) < xr) ? abs(p.y - yt) : 1e3;
+    float d = min(dv, dt);
+    float lw = 0.0022 + s * 0.006;
+    float near = exp(-z * 0.045);
+    float pass = exp(-z * 0.9) * 2.6;
+    I += smoothstep(lw, 0.0, d) * (0.95 * near + pass) + exp(-d * 34.0) * 0.16 * near;
+    float di = min((p.y > yb && p.y < yt - 0.12 * s) ? abs(abs(p.x) - xr * 0.86) : 1e3,
+                   (abs(p.x) < xr * 0.86) ? abs(p.y - (yt - 0.12 * s)) : 1e3);
+    I += smoothstep(lw * 0.7, 0.0, di) * 0.35 * near;
+  }
+  return I;
+}
 
-    var PRESENT = ['#version 300 es',
-      'precision highp float;',
-      'in vec2 v; out vec4 o;',
-      'uniform sampler2D uTex; uniform vec2 uRes; uniform float uT; uniform float uVel; uniform float uFx;',
-      'uniform vec3 uTint;',
-      'vec2 curve(vec2 uv, float k){',
-      '  uv = uv * 2.0 - 1.0;',
-      '  vec2 off = abs(uv.yx) / vec2(7.0, 5.5);',
-      '  uv += uv * off * off * k;',
-      '  return uv * 0.5 + 0.5;',
-      '}',
-      'float samp(vec2 uv){',
-      '  if(uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;',
-      '  return texture(uTex, uv).r;',
-      '}',
-      'float hash(vec2 p){ return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5453); }',
-      'void main(){',
-      '  vec2 vv = v;',
-      '  if(uFx > 2.5){',                                   // sync-tear
-      '    float band = step(0.5, fract(vv.y * 3.0 - uT * 1.3));',
-      '    float tear = uVel * uVel * 0.18 * band;',
-      '    vv.x = fract(vv.x + tear);',
-      '  }',
-      '  float r = samp(curve(vv, 1.02));',
-      '  float g = samp(curve(vv, 1.00));',
-      '  float b = samp(curve(vv, 0.98));',
-      '  vec3  c = vec3(r, g, b);',
-      '  vec2 uv = curve(vv, 1.0);',
-      '  vec2 px = 2.5 / uRes;',
-      '  float bl = 0.0;',
-      '  bl += samp(uv + vec2( px.x, 0.0));',
-      '  bl += samp(uv + vec2(-px.x, 0.0));',
-      '  bl += samp(uv + vec2( 0.0, px.y));',
-      '  bl += samp(uv + vec2( 0.0,-px.y));',
-      '  bl += samp(uv + px * 3.0);',
-      '  bl += samp(uv - px * 3.0);',
-      '  c += bl * 0.11;',
-      '  float vb = (uFx > 0.5 && uFx < 1.5) ? uVel : 0.0;',
-      '  vec3 col = c * uTint * (1.0 + vb * 0.55);',
-      '  col += pow(max(c.g - 0.75, 0.0), 2.0) * vec3(0.6, 0.55, 0.42);',
-      '  col *= 0.80 + 0.20 * sin(gl_FragCoord.x * 2.09);',
-      '  col *= 0.86 + 0.14 * sin(gl_FragCoord.y * 3.14159);',
-      '  col += (hash(gl_FragCoord.xy + fract(uT) * 91.7) - 0.5) * (0.030 + vb * 0.05);',
-      '  col *= 1.0 - vb * 0.10 * sin(gl_FragCoord.y * 0.7 + uT * 40.0);',
-      '  float vg = pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 0.22);',
-      '  col *= clamp(vg, 0.0, 1.0);',
-      '  o = vec4(max(col, 0.0), 1.0);',
-      '}'].join('\n');
+float grid(vec2 p, float horizon){
+  float I = 0.0;
+  float scroll = uGate > 0.5 ? uTravel + uT * 0.12 : uT * 0.55;
+  float beamRate = (7.0 + (uFx > 1.5 && uFx < 2.5 ? uVel * 26.0 : 0.0)) * uSweep;
+  float sweepZ = scroll + mod(uT * beamRate, 62.0) + 1.5;
+  if(p.y < horizon){
+    float d = 1.0 / (horizon - p.y);
+    vec2  g = vec2(p.x * d * 0.9, d + scroll) * uDense;
+    float fade = exp(-d * 0.055) * 0.95;
+    vec2  fr = abs(fract(g) - 0.5);
+    float lw = 0.014 + d * 0.0016;
+    float gr = max(smoothstep(lw, 0.0, fr.x), smoothstep(lw, 0.0, fr.y));
+    I += gr * fade * 0.42;
+    vec2  cell = floor(g);
+    vec2  lp   = fract(g) - 0.5;
+    float h    = hash(cell);
+    if(h > 0.855){
+      float node = smoothstep(0.085, 0.005, length(lp));
+      float idle = 0.45 + 0.35 * sin(uT * 2.2 + h * 40.0);
+      float dz   = cell.y + 0.5 - sweepZ;
+      float lit  = exp(-dz * dz * 0.7);
+      I += node * fade * (idle + lit * 4.2);
+    }
+    float dzb = g.y - sweepZ;
+    I += exp(-dzb * dzb * 1.1)  * fade * 0.85;
+    I += exp(-dzb * dzb * 0.06) * fade * 0.10;
+  }
+  I += exp(-abs(p.y - horizon) * 26.0) * 0.30;
+  for(int i = 0; i < 7; i++){
+    float fi = float(i);
+    vec2 mp = vec2(fract(hash(vec2(fi, 7.0)) + uT * (0.006 + fi * 0.0015)) * 2.0 - 1.0,
+                   horizon + 0.04 + hash(vec2(fi, 19.0)) * 0.34);
+    mp.x *= ASP() * 0.5;
+    I += smoothstep(0.006, 0.0, length(p - mp)) * 0.5;
+  }
+  if(uGate > 0.5) I += gates(p, horizon, scroll);
+  return I;
+}
+
+/* 1 - capabilities: three lattices of points turning at different depths */
+float lattice(vec2 p){
+  float I = 0.0;
+  for(int L = 0; L < 3; L++){
+    float fl = float(L);
+    float a = uT * 0.045 * (1.0 + fl * 0.5) + fl * 1.3;
+    mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a));
+    vec2 q = R * (p * (3.2 + fl * 2.6)) + vec2(uT * 0.05 * (fl + 1.0), uT * 0.02);
+    vec2 f = fract(q) - 0.5;
+    float lum = 1.0 / (1.0 + fl * 1.15);
+    I += smoothstep(0.065, 0.0, length(f)) * 0.75 * lum;
+    vec2 fa = abs(f);
+    I += (smoothstep(0.010, 0.0, fa.x) + smoothstep(0.010, 0.0, fa.y)) * 0.045 * lum;
+    float h = hash(floor(q) + fl * 17.0);
+    if(h > 0.93) I += smoothstep(0.11, 0.0, length(f)) * (0.5 + 0.6 * sin(uT * 3.0 + h * 50.0)) * lum;
+  }
+  return I;
+}
+
+/* 2 - story: an oscilloscope screen whose trace moves with the timeline */
+float wave(float x){
+  float ph = uScope * 14.0;
+  float y = 0.045 * sin(x * 8.0 + ph * 2.2 + uT * 0.7) - 0.03;
+  float u = fract((x / ASP() + 0.5) * 2.5 - ph * 0.35) - 0.5;
+  y += 0.20 * exp(-pow(u / 0.016, 2.0)) - 0.10 * exp(-pow((u - 0.03) / 0.02, 2.0));
+  return y;
+}
+float scope(vec2 p){
+  float asp = ASP(), I = 0.0;
+  vec2 g = vec2((p.x / asp + 0.5) * 10.0, (p.y + 0.5) * 8.0);
+  vec2 dI = abs(g - floor(g + 0.5));
+  vec2 px = vec2(10.0 / uRes.x, 8.0 / uRes.y);
+  I += (smoothstep(px.x * 1.3, 0.0, dI.x) + smoothstep(px.y * 1.3, 0.0, dI.y)) * 0.09;
+  vec2 m = abs(g * 5.0 - floor(g * 5.0 + 0.5)) / 5.0;
+  I += smoothstep(px.x * 1.2, 0.0, m.x) * step(abs(p.y), 0.012) * 0.22;
+  I += smoothstep(px.y * 1.2, 0.0, m.y) * step(abs(p.x), 0.012) * 0.22;
+  float e = 0.002;
+  float dy = (wave(p.x + e) - wave(p.x - e)) / (2.0 * e);
+  float d = abs(p.y - wave(p.x)) / sqrt(1.0 + dy * dy);
+  I += smoothstep(0.0055, 0.0, d) * 0.55 + exp(-d * 55.0) * 0.12;
+  float bx = fract(uT * 0.32) * asp - asp * 0.5;
+  I += smoothstep(0.006, 0.0, d) * exp(-pow((p.x - bx) * 7.0, 2.0)) * 1.1;
+  return I;
+}
+
+/* 3 - recon: a radar sweep with afterglow and contacts */
+float radar(vec2 p){
+  float asp = ASP();
+  vec2 c = asp > 1.0 ? vec2(asp * 0.21, -0.02) : vec2(0.0, 0.06);
+  vec2 q = p - c; float r = length(q); float R = asp > 1.0 ? 0.46 : 0.40;
+  float px = 1.5 / uRes.y, I = 0.0;
+  if(r < R){
+    I += smoothstep(px * 1.2, 0.0, abs(fract(r / R * 4.0 + 0.5) - 0.5) * R / 4.0) * 0.15;
+    float a = atan(q.y, q.x);
+    I += smoothstep(px, 0.0, abs(fract(a / 6.2832 * 12.0 + 0.5) - 0.5) * r * 6.2832 / 12.0) * 0.06;
+    float sw = mod(uT * 1.1, 6.2832);
+    float da = mod(sw - a, 6.2832);
+    I += exp(-da * 2.6) * 0.26 + smoothstep(0.010, 0.0, da * r) * 0.55;
+    vec2 cell = floor(vec2((a + 3.1416) * 3.2, r * 12.0));
+    float h = hash(cell + 7.0);
+    if(h > 0.92){
+      vec2 cc = vec2((cell.x + 0.5) / 3.2 - 3.1416, (cell.y + 0.5) / 12.0);
+      vec2 bp = vec2(cos(cc.x), sin(cc.x)) * cc.y;
+      float age = mod(sw - cc.x, 6.2832);
+      I += smoothstep(0.011, 0.0, length(q - bp)) * exp(-age * 0.9) * 1.6;
+    }
+  }
+  I += smoothstep(px * 1.6, 0.0, abs(r - R)) * 0.5;
+  return I * (asp > 1.0 ? 1.0 : 0.7);
+}
+
+/* 4 - replay and console: columns of log characters falling past the glass */
+float rain(vec2 p){
+  vec2 uv = gl_FragCoord.xy / uRes.y;
+  float rows = 46.0;
+  vec2 g = vec2(uv.x * rows * 0.62, uv.y * rows);
+  vec2 cell = floor(g), f = fract(g);
+  float h = hash(vec2(cell.x, 3.0));
+  if(h < 0.38) return 0.0;
+  float speed = 3.0 + h * 8.0;
+  float yt = rows - g.y;
+  float headY = mod(uT * speed + h * 300.0, rows * 1.9);
+  float dist = headY - floor(yt);
+  if(dist < 0.0 || dist > 34.0) return 0.0;
+  vec2 sub = floor(f * vec2(3.0, 5.0));
+  float tick = floor(uT * (h > 0.85 ? 7.0 : 1.3));
+  float bit = step(0.48, hash(cell * 1.7 + sub * 0.37 + tick));
+  float inside = step(0.14, f.x) * step(f.x, 0.86) * step(0.1, f.y) * step(f.y, 0.9);
+  return (exp(-dist * 0.13) * 0.26 + step(dist, 0.99) * 0.6) * bit * inside;
+}
+
+/* 5 - contact: the sign-off test card over a sinking floor */
+float card(vec2 p){
+  float asp = ASP();
+  float I = grid(p, uHoriz) * 0.55;
+  vec2 c = asp > 1.0 ? vec2(asp * 0.24, 0.12) : vec2(0.0, 0.24);
+  vec2 q = p - c; float r = length(q); float R = asp > 1.0 ? 0.27 : 0.2;
+  float px = 1.5 / uRes.y;
+  I += smoothstep(px * 1.5, 0.0, abs(r - R)) * 0.85 + smoothstep(px, 0.0, abs(r - R * 0.74)) * 0.32;
+  float a = atan(q.y, q.x);
+  float sp = abs(fract(a / 6.2832 * 36.0) - 0.5) * r * 6.2832 / 36.0;
+  if(r < R * 0.74 && r > R * 0.12) I += smoothstep(px * 1.2, 0.0, sp) * 0.26 * (r / R);
+  if(r < R * 1.15) I += (smoothstep(px, 0.0, abs(q.x)) + smoothstep(px, 0.0, abs(q.y))) * 0.3;
+  vec2 bq = q - vec2(-R, -R * 1.34);
+  if(bq.y > 0.0 && bq.y < 0.045 && bq.x > 0.0 && bq.x < 2.0 * R)
+    I += (floor(bq.x / (2.0 * R) * 8.0) + 1.0) / 8.0 * 0.5;
+  return I;
+}
+
+/* 6 - hero: a ridge-line terrain flying toward the viewer. Each row is a
+   signal trace; rows nearer the camera hide the ones behind them, and the
+   beam lights one row at a time as it sweeps out to the horizon. */
+float vnoise(vec2 x){
+  vec2 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float ridges(vec2 p){
+  float horizon = uHoriz, I = 0.0;
+  float travel = uT * 0.5;
+  float sweep = mod(uT * 4.5, 22.0) + 1.0;
+  for(int k = 0; k < 36; k++){
+    float fk = float(k);
+    float zr = 1.15 + (fk - fract(travel)) * 0.6;
+    if(zr < 0.9) continue;
+    float id = fk + floor(travel);
+    float s = 1.0 / zr;
+    float wx = p.x * zr * 0.9;
+    float ex = wx - 1.05;
+    float env = exp(-ex * ex * 0.32) + 0.25 * exp(-(wx + 2.2) * (wx + 2.2) * 0.5);
+    float h = env * (0.62 * vnoise(vec2(wx * 1.25, id * 0.73)) + 0.38 * vnoise(vec2(wx * 3.4, id * 1.91)));
+    h = h * h * 1.15 + 0.04 * vnoise(vec2(wx * 7.0, id * 2.3));
+    float y = horizon - (1.0 - h) * s;
+    float d = p.y - y;
+    float lw = 0.0014 + s * 0.0016;
+    float fade = exp(-zr * 0.07);
+    float lit = exp(-pow(zr - sweep, 2.0) * 0.9) * 1.2;
+    I += smoothstep(lw, 0.0, abs(d)) * fade * (0.42 + lit);
+    I += exp(-abs(d) * 90.0) * fade * 0.06;
+    if(d < -lw){ I += 0.018 * fade; break; }
+  }
+  I += exp(-abs(p.y - horizon) * 26.0) * 0.30;
+  for(int i = 0; i < 7; i++){
+    float fi = float(i);
+    vec2 mp = vec2(fract(hash(vec2(fi, 7.0)) + uT * (0.006 + fi * 0.0015)) * 2.0 - 1.0,
+                   horizon + 0.04 + hash(vec2(fi, 19.0)) * 0.34);
+    mp.x *= ASP() * 0.5;
+    I += smoothstep(0.006, 0.0, length(p - mp)) * 0.5;
+  }
+  return I;
+}
+
+float run(float id, vec2 p){
+  if(id < 0.5) return grid(p, uHoriz);
+  if(id < 1.5) return lattice(p);
+  if(id < 2.5) return scope(p);
+  if(id < 3.5) return radar(p);
+  if(id < 4.5) return rain(p);
+  if(id < 5.5) return card(p);
+  return ridges(p);
+}
+
+void main(){
+  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  float sy = 1.0 - v.y;
+  float id = sy < uSeam.x ? uProg[0] : (sy < uSeam.y ? uProg[1] : uProg[2]);
+  float I = run(id, p);
+  for(int k = 0; k < 2; k++){
+    float sk = k == 0 ? uSeam.x : uSeam.y;
+    float pa = k == 0 ? uProg[0] : uProg[1];
+    float pb = k == 0 ? uProg[1] : uProg[2];
+    if(sk > 0.0 && sk < 1.0 && abs(pa - pb) > 0.5){
+      float d = (sy - sk) * uRes.y;
+      float flick = 0.7 + 0.3 * hash(vec2(floor(gl_FragCoord.x / 3.0), floor(uT * 30.0)));
+      I += (exp(-d * d * 0.22) * 1.5 + exp(-abs(d) * 0.07) * (0.10 + uVel * 0.5)) * flick;
+      if(d > 0.0 && d < 70.0){
+        float row = floor(gl_FragCoord.y / 2.0);
+        I += step(0.94, hash(vec2(row, floor(uT * 14.0)))) * exp(-d * 0.045) * 0.55;
+      }
+    }
+  }
+  if(uWire > 0.01 && length(p - uWC.xy) < uWC.z){
+    float dm = 1e3;
+    for(int i = 0; i < 96; i++){
+      if(float(i) >= uSegN) break;
+      vec4 sg = uSeg[i];
+      dm = min(dm, segDist(p, sg.xy, sg.zw));
+    }
+    I += (smoothstep(0.0042, 0.0, dm) * 0.95 + smoothstep(0.026, 0.0, dm) * 0.14) * uWire;
+  }
+  o = vec4(vec3(I), 1.0);
+}`;
+
+    /* Persistence, plus the burn: a heading drawn straight into the
+       phosphor so it decays like any other light on the glass. */
+    var PERSIST = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform sampler2D uScene, uPrev, uBurn; uniform float uDecay; uniform float uBurnAmt;
+void main(){
+  float s = texture(uScene, v).r;
+  s = max(s, texture(uBurn, v).r * uBurnAmt);
+  float p = texture(uPrev, v).r * uDecay;
+  o = vec4(vec3(max(s, p)), 1.0);
+}`;
+
+    var PRESENT = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform sampler2D uTex; uniform vec2 uRes; uniform float uT; uniform float uVel; uniform float uFx;
+uniform vec3 uTint; uniform float uDeg; uniform float uAcq;
+vec2 curve(vec2 uv, float k){
+  uv = uv * 2.0 - 1.0;
+  vec2 off = abs(uv.yx) / vec2(7.0, 5.5);
+  uv += uv * off * off * k;
+  return uv * 0.5 + 0.5;
+}
+float samp(vec2 uv){
+  if(uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+  return texture(uTex, uv).r;
+}
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5453); }
+void main(){
+  vec2 vv = v;
+  if(uFx > 2.5){
+    float band = step(0.5, fract(vv.y * 3.0 - uT * 1.3));
+    float tear = uVel * uVel * 0.18 * band;
+    vv.x = fract(vv.x + tear);
+  }
+  if(uAcq > 0.001){
+    float a2 = uAcq * uAcq;
+    vv.y = fract(vv.y + a2 * 0.55 * sin(uT * 7.0) + a2 * uT * 0.9);
+    vv.x += (hash(vec2(floor(vv.y * 140.0), floor(uT * 24.0))) - 0.5) * 0.05 * a2;
+  }
+  if(uDeg > 0.001){
+    vv += vec2(sin(vv.y * 13.0 + uT * 31.0), cos(vv.x * 9.0 + uT * 23.0)) * 0.011 * uDeg;
+    vec2 cc = vv - 0.5; float a = uDeg * 0.05 * sin(uT * 19.0);
+    vv = 0.5 + mat2(cos(a), -sin(a), sin(a), cos(a)) * cc * (1.0 + 0.05 * uDeg);
+  }
+  float sp = 0.014 * uDeg;
+  float r = samp(curve(vv + vec2(sp, 0.0), 1.02 + uDeg * 0.06));
+  float g = samp(curve(vv, 1.00));
+  float b = samp(curve(vv - vec2(sp, 0.0), 0.98 - uDeg * 0.06));
+  vec3  c = vec3(r, g, b);
+  vec2 uv = curve(vv, 1.0);
+  vec2 px = 2.5 / uRes;
+  float bl = 0.0;
+  bl += samp(uv + vec2( px.x, 0.0));
+  bl += samp(uv + vec2(-px.x, 0.0));
+  bl += samp(uv + vec2( 0.0, px.y));
+  bl += samp(uv + vec2( 0.0,-px.y));
+  bl += samp(uv + px * 3.0);
+  bl += samp(uv - px * 3.0);
+  c += bl * 0.11;
+  float vb = (uFx > 0.5 && uFx < 1.5) ? uVel : 0.0;
+  vec3 col = c * uTint * (1.0 + vb * 0.55);
+  if(uDeg > 0.001){
+    vec3 rb = 0.5 + 0.5 * cos(6.2832 * (vv.y * 1.7 + vv.x * 0.8 + uT * 2.6 + vec3(0.0, 0.33, 0.67)));
+    col = mix(col, c * rb * 1.35 + col * 0.35, clamp(uDeg, 0.0, 1.0));
+    col *= 1.0 + uDeg * 0.5;
+  }
+  col += pow(max(c.g - 0.75, 0.0), 2.0) * vec3(0.6, 0.55, 0.42);
+  col *= 0.80 + 0.20 * sin(gl_FragCoord.x * 2.09);
+  col *= 0.86 + 0.14 * sin(gl_FragCoord.y * 3.14159);
+  col += (hash(gl_FragCoord.xy + fract(uT) * 91.7) - 0.5) * (0.030 + vb * 0.05);
+  col *= 1.0 - vb * 0.10 * sin(gl_FragCoord.y * 0.7 + uT * 40.0);
+  col += (hash(gl_FragCoord.xy * 0.5 + uT * 60.0) - 0.4) * 0.42 * uAcq * uTint;
+  float vg = pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 0.22);
+  col *= clamp(vg, 0.0, 1.0);
+  o = vec4(max(col, 0.0), 1.0);
+}`;
 
     function sh(type, src) {
       var s = gl.createShader(type);
@@ -238,6 +474,16 @@
       sceneSeg: gl.getUniformLocation(pScene, 'uSeg'),
       sceneSgN: gl.getUniformLocation(pScene, 'uSegN'),
       sceneWir: gl.getUniformLocation(pScene, 'uWire'),
+      sceneWC:  gl.getUniformLocation(pScene, 'uWC'),
+      sceneProg: gl.getUniformLocation(pScene, 'uProg'),
+      sceneSeam: gl.getUniformLocation(pScene, 'uSeam'),
+      sceneScp:  gl.getUniformLocation(pScene, 'uScope'),
+      sceneGate: gl.getUniformLocation(pScene, 'uGate'),
+      sceneTrav: gl.getUniformLocation(pScene, 'uTravel'),
+      persB:    gl.getUniformLocation(pPers, 'uBurn'),
+      persBA:   gl.getUniformLocation(pPers, 'uBurnAmt'),
+      presDeg:  gl.getUniformLocation(pPres, 'uDeg'),
+      presAcq:  gl.getUniformLocation(pPres, 'uAcq'),
       persS:    gl.getUniformLocation(pPers, 'uScene'),
       persP:    gl.getUniformLocation(pPers, 'uPrev'),
       persD:    gl.getUniformLocation(pPers, 'uDecay'),
@@ -281,7 +527,8 @@
       'findings-sec': { dense: 1.55, sweep: 0.70, horiz: 0.07 },
       'skills-sec':   { dense: 1.25, sweep: 1.20, horiz: 0.12 },
       'trace-sec':    { dense: 0.80, sweep: 0.42, horiz: 0.03 },
-      'replay-sec':   { dense: 2.00, sweep: 1.60, horiz: 0.05 }
+      'replay-sec':   { dense: 2.00, sweep: 1.60, horiz: 0.05 },
+      'contact-sec':  { dense: 0.90, sweep: 0.60, horiz: -0.06 }
     };
     // the section crossing mid-screen sets the field's target; GSAP eases toward it
     if (G_OK) Object.keys(SECTIONS).forEach(function (id) {
@@ -294,33 +541,9 @@
         } });
     });
 
-    /* Vector solid: an icosahedron stroked as line segments and drawn
-       INTO the scene pass, so it decays and blooms through the same
-       phosphor pipeline as everything else. Tektronix, not Three.js. */
-    var PHI = (1 + Math.sqrt(5)) / 2;
-    var VERTS = [], EDGES = [];
-    (function buildIco(){
-      var raw = [];
-      [-1,1].forEach(function(a){ [-PHI,PHI].forEach(function(b){
-        raw.push([0,a,b]); raw.push([a,b,0]); raw.push([b,0,a]);
-      });});
-      // dedupe + normalise
-      var seen = {};
-      raw.forEach(function(v){
-        var k = v.map(function(n){ return n.toFixed(4); }).join(',');
-        if (seen[k]) return; seen[k] = 1;
-        var L = Math.hypot(v[0], v[1], v[2]);
-        VERTS.push([v[0]/L, v[1]/L, v[2]/L]);
-      });
-      // shortest pairwise distance defines an edge
-      var min = Infinity, D = [];
-      for (var i = 0; i < VERTS.length; i++) for (var j = i+1; j < VERTS.length; j++) {
-        var d = Math.hypot(VERTS[i][0]-VERTS[j][0], VERTS[i][1]-VERTS[j][1], VERTS[i][2]-VERTS[j][2]);
-        D.push([i,j,d]); if (d < min) min = d;
-      }
-      D.forEach(function(e){ if (e[2] < min * 1.05) EDGES.push([e[0], e[1]]); });
-    })();
-    var SEG = new Float32Array(30 * 4);
+    /* Vector figure: line segments drawn INTO the scene pass, so the
+       knot decays and blooms through the same phosphor pipeline. */
+    var SEG = new Float32Array(96 * 4);
 
     /* Where the solid lives. On the hero it floats top-right. Past the hero,
        on wide screens it docks into the empty margin rail, under the section
@@ -337,18 +560,10 @@
     function dockWire() {
       var vw = innerWidth || 1, vh = innerHeight || 1, asp = vw / vh;
       var pastHero = (window.pageYOffset || 0) > vh * 0.45;
-      if (vw < 720) {
-        DOCK = { x: asp * 0.22, y: 0.34, r: 0.075, glow: pastHero ? 0 : 1 };
-      } else if (!pastHero) {
-        DOCK = { x: asp * 0.30, y: 0.26, r: 0.115, glow: 1 };
-      } else if (vw >= 1100) {
-        var rail = document.querySelector('section.pane:not(#hero) > .eyebrow');
-        var r = rail ? rail.getBoundingClientRect() : null;
-        var px = r ? r.left + Math.min(r.width, 200) / 2 : vw * 0.12;
-        DOCK = { x: (px - vw / 2) / vh, y: -0.17, r: 0.072, glow: 0.62 };
-      } else {
-        DOCK = { x: asp * 0.30, y: 0.26, r: 0.115, glow: 0 };   // no rail: leave
-      }
+      // the knot lives in the hero's reticle; past the hero the channel
+      // programmes own the glass, so it fades out rather than docking
+      if (vw < 720) DOCK = { x: asp * 0.22, y: 0.35, r: 0.058, glow: pastHero ? 0 : 1 };
+      else          DOCK = { x: asp * 0.30, y: 0.26, r: 0.115, glow: pastHero ? 0 : 1 };
       if (WIRE.x === null) {
         WIRE.x = DOCK.x; WIRE.y = DOCK.y; WIRE.r = DOCK.r;
         if (G_OK) QT = {
@@ -375,25 +590,36 @@
     }
     dockWire();
 
+    /* The figure in the reticle is a 3D Lissajous knot - the pattern
+       oscilloscopes are calibrated with. While the signal is being
+       acquired its frequencies drift and it tangles; when the signal
+       locks it settles into a clean 3:2:5 knot that slowly breathes. */
     function projectWire(t) {
-      var cy = Math.cos(t * 0.23), sy = Math.sin(t * 0.23);
-      var cx = Math.cos(t * 0.17), sx = Math.sin(t * 0.17);
-      var asp = W / Math.max(H, 1);
-      // position and size are eased by quickTo toward wherever dockWire() says
-      var cxp = WIRE.x, cyp = WIRE.y;
-      var R = WIRE.r + Math.sin(t * 0.7) * 0.004;
-      var n = Math.min(EDGES.length, 30);
-      for (var i = 0; i < n; i++) {
-        for (var k = 0; k < 2; k++) {
-          var v = VERTS[EDGES[i][k]];
-          var x = v[0]*cy + v[2]*sy, z = -v[0]*sy + v[2]*cy;
-          var y = v[1]*cx - z*sx;   z = v[1]*sx + z*cx;
-          var pz = 1 / (2.6 - z);                     // weak perspective
-          SEG[i*4 + k*2]     = cxp + x * R * pz * 2.4;
-          SEG[i*4 + k*2 + 1] = cyp + y * R * pz * 2.4;
-        }
+      var N = 96;
+      var cy = Math.cos(t * 0.11), sy = Math.sin(t * 0.11);
+      var cx = Math.cos(t * 0.07 + 0.5), sx = Math.sin(t * 0.07 + 0.5);
+      var acq = (typeof ACQ !== 'undefined') ? ACQ.v : 0;
+      var jit = acq * acq;
+      var fa = 3 + jit * Math.sin(t * 5.1) * 0.9;
+      var fb = 2 + jit * Math.cos(t * 4.3) * 0.7;
+      var fc = 5 + jit * Math.sin(t * 3.7 + 1.0) * 1.1;
+      var dl = t * 0.09;                               // phase drift: the knot breathes
+      var R = WIRE.r * 1.3 * (1 + Math.sin(t * 0.7) * 0.02);
+      var px = [], py = [];
+      for (var i = 0; i <= N; i++) {
+        var u = i / N * Math.PI * 2;
+        var x = Math.sin(fa * u + dl), y = Math.sin(fb * u), z = Math.sin(fc * u + 0.6 + dl * 0.5);
+        var x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
+        var y1 = y * cx - z1 * sx; z1 = y * sx + z1 * cx;
+        var pz = 1 / (2.8 - z1 * 0.9);
+        px.push(WIRE.x + x1 * R * pz * 2.0 + (Math.random() - 0.5) * 0.02 * jit);
+        py.push(WIRE.y + y1 * R * pz * 2.0);
       }
-      return n;
+      for (var k = 0; k < N; k++) {
+        SEG[k * 4] = px[k]; SEG[k * 4 + 1] = py[k];
+        SEG[k * 4 + 2] = px[k + 1]; SEG[k * 4 + 3] = py[k + 1];
+      }
+      return N;
     }
 
     var FX = 1;                  // 1 velocity-bloom | 2 beam-rate | 3 sync-tear | 0 off
@@ -460,6 +686,89 @@
       if (running) tick();
     });
 
+    /* Channel programmes. Each section owns a background programme;
+       every frame we find which sections are behind the glass and where
+       their edges sit, so the shader can paint each band with its own
+       programme and draw the beam on the seam between them. */
+    var GATES = document.documentElement.getAttribute('data-transit') === 'gates';
+    var PROGMAP = { 'hero': 6, 'findings-sec': 0, 'skills-sec': 1, 'trace-sec': 2,
+                    'recon-sec': 3, 'replay-sec': 4, 'console-sec': 4, 'contact-sec': 5 };
+    var CHSECS = [].slice.call(document.querySelectorAll('#tube > section.pane'));
+    var PROG = new Float32Array([0, 0, 0]);
+    var SEAM = new Float32Array([2, 2]);
+    var TRAVEL = 0;
+    function bands() {
+      var vh = innerHeight || 1, vis = [];
+      for (var i = 0; i < CHSECS.length; i++) {
+        var r = CHSECS[i].getBoundingClientRect();
+        if (r.bottom > 0 && r.top < vh) vis.push({ i: i, top: r.top / vh, h: r.height / vh });
+        // continuous section position for the fly-through
+        if (r.top <= vh * 0.5 && r.bottom > vh * 0.5) TRAVEL = (i + (vh * 0.5 - r.top) / Math.max(r.height, 1)) * 10;
+      }
+      if (!vis.length) return;
+      var ids = vis.slice(0, 3).map(function (x) {
+        var p = PROGMAP[CHSECS[x.i].id];
+        return GATES ? 0 : (p === undefined ? 0 : p);
+      });
+      while (ids.length < 3) ids.push(ids[ids.length - 1]);
+      PROG[0] = ids[0]; PROG[1] = ids[1]; PROG[2] = ids[2];
+      SEAM[0] = vis[1] ? vis[1].top : 2;
+      SEAM[1] = vis[2] ? vis[2].top : 2;
+    }
+
+    /* Burn: draw a heading into an offscreen canvas at the field's own
+       resolution and feed it to the persistence pass, so it fades on
+       the glass at the phosphor's own decay rate. */
+    var burnCv = document.createElement('canvas');
+    var burnCx = burnCv.getContext('2d');
+    var burnTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, burnTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    var BURN = { amt: 0 }, DEG = { v: 0 }, ACQ = { v: 0 };
+    // signal acquisition: on arrival the picture rolls and hisses, then locks
+    FIELD.acquire = function () {
+      if (!MOTION) return;
+      gsap.killTweensOf(ACQ);
+      gsap.fromTo(ACQ, { v: 1 }, { v: 0, duration: 1.5, ease: 'expo.out' });
+    };
+    FIELD.burn = function (el) {
+      if (!el || !MOTION || !W || GATES) return;
+      var vw = innerWidth || 1, vh = innerHeight || 1, sx = W / vw, sy = H / vh;
+      var r = el.getBoundingClientRect();
+      var y = Math.min(Math.max(r.top, vh * 0.12), vh * 0.6);
+      var fs = parseFloat(getComputedStyle(el).fontSize) || 64;
+      burnCv.width = W; burnCv.height = H;
+      burnCx.clearRect(0, 0, W, H);
+      burnCx.fillStyle = '#000'; burnCx.fillRect(0, 0, W, H);
+      burnCx.font = Math.round(fs * sx * 1.08) + 'px Tube, "Plex Mono", monospace';
+      burnCx.textBaseline = 'top';
+      burnCx.fillStyle = '#fff';
+      burnCx.shadowColor = '#fff'; burnCx.shadowBlur = 18 * sx;
+      burnCx.fillText(el.textContent, Math.max(r.left, 24) * sx, y * sy);
+      gl.bindTexture(gl.TEXTURE_2D, burnTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, burnCv);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gsap.killTweensOf(BURN);
+      gsap.fromTo(BURN, { amt: 0.48 }, { amt: 0, duration: 1.2, ease: 'power2.in' });
+    };
+    FIELD.degauss = function () {
+      if (!MOTION) return;
+      gsap.killTweensOf(DEG);
+      gsap.fromTo(DEG, { v: 1 }, { v: 0, duration: 0.95, ease: 'power2.out' });
+      // the content on the glass takes the same knock, briefly
+      var tube = document.getElementById('tube');
+      if (tube) gsap.timeline({ onComplete: function () { gsap.set(tube, { clearProps: 'transform' }); } })
+        .to(tube, { x: -7, skewX: 1.6, duration: 0.05, ease: 'none' })
+        .to(tube, { x: 6, skewX: -1.2, duration: 0.06, ease: 'none' })
+        .to(tube, { x: -3, skewX: 0.6, duration: 0.07, ease: 'none' })
+        .to(tube, { x: 0, skewX: 0, duration: 0.16, ease: 'power2.out' });
+    };
+
     function draw(p, setup) { gl.useProgram(p); setup(); gl.drawArrays(gl.TRIANGLES, 0, 3); }
 
     function frame(now) {
@@ -489,6 +798,13 @@
         // the solid belongs to the hero. Past it, it dims to an ambient glow on
         // wide screens so it never sits on content, and leaves entirely on phones.
         gl.uniform1f(U.sceneWir, WIRE.g);
+        gl.uniform3f(U.sceneWC, WIRE.x, WIRE.y, WIRE.r * 1.9);
+        bands();
+        gl.uniform1fv(U.sceneProg, PROG);
+        gl.uniform2f(U.sceneSeam, SEAM[0], SEAM[1]);
+        gl.uniform1f(U.sceneScp, FIELD.scope);
+        gl.uniform1f(U.sceneGate, GATES ? 1 : 0);
+        gl.uniform1f(U.sceneTrav, TRAVEL);
       });
 
       var prev = acc[cur], next = acc[1 - cur]; cur = 1 - cur;
@@ -499,6 +815,9 @@
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, prev.t);
         gl.uniform1i(U.persP, 1);
         gl.uniform1f(U.persD, 0.955);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, burnTex);
+        gl.uniform1i(U.persB, 2);
+        gl.uniform1f(U.persBA, BURN.amt);
       });
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -510,6 +829,8 @@
         gl.uniform3fv(U.presTint, TINT);
         gl.uniform1f(U.presVel, VEL);
         gl.uniform1f(U.presFx, FX);
+        gl.uniform1f(U.presDeg, DEG.v);
+        gl.uniform1f(U.presAcq, ACQ.v);
       });
 
       tick();
@@ -714,10 +1035,71 @@
     }
     if (host.classList.contains('story')) host.classList.add('reveal');
 
+    // oscilloscope: the spine is drawn as a live trace - a fine carrier
+    // ripple with a pulse at each chapter - and the electron beam writes
+    // it as you scroll. Built from the chapters' real positions and
+    // rebuilt whenever ScrollTrigger re-measures the page.
+    var scope = null;
+    if (host.classList.contains('story')) {
+      var NS = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'scope-svg'); svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      var track = document.createElementNS(NS, 'path'); track.setAttribute('class', 'sc-track');
+      var beam = document.createElementNS(NS, 'path'); beam.setAttribute('class', 'sc-beam');
+      svg.appendChild(track); svg.appendChild(beam);
+      var head = document.createElement('i'); head.className = 'sc-head';
+      host.insertBefore(svg, host.firstChild); host.appendChild(head);
+      host.classList.add('scope');
+      scope = { p: 0, len: 1 };
+      scope.build = function () {
+        var H = host.offsetHeight || 1;
+        var pulses = items.map(function (li) {
+          var dt = parseFloat(getComputedStyle(li, '::before').top) || 0;
+          return li.offsetTop + dt + 3.5;
+        });
+        var d = '';
+        for (var y = 0; y <= H; y += 3) {
+          var x = 20 + Math.sin(y / 7.5) * 1.6;
+          for (var q = 0; q < pulses.length; q++) {
+            var u = y - pulses[q];
+            if (u > -40 && u < 40) {
+              x += -15 * Math.exp(-Math.pow(u / 3.2, 2)) + 9 * Math.exp(-Math.pow((u - 6) / 3.4, 2))
+                   - 3 * Math.exp(-Math.pow((u - 16) / 6, 2));
+            }
+          }
+          d += (y ? 'L' : 'M') + x.toFixed(1) + ' ' + y;
+        }
+        svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 40 ' + H);
+        svg.style.height = H + 'px';
+        track.setAttribute('d', d); beam.setAttribute('d', d);
+        scope.len = beam.getTotalLength();
+        beam.style.strokeDasharray = scope.len;
+        scope.draw();
+      };
+      scope.draw = function () {
+        FIELD.scope = scope.p;
+        beam.style.strokeDashoffset = (scope.len * (1 - scope.p)).toFixed(1);
+        if (scope.p > 0.001 && scope.p < 0.999) {
+          var pt = beam.getPointAtLength(scope.len * scope.p);
+          head.style.transform = 'translate(' + (pt.x - 20).toFixed(1) + 'px,' + (pt.y - 5).toFixed(1) + 'px)';
+          head.style.opacity = '1';
+        } else head.style.opacity = '0';
+      };
+      if (G_OK) ST.addEventListener('refresh', scope.build);
+      scope.build();
+    }
+
     MM.add(BP, function () {
-      // the beam fills the spine as the trace passes the 62% line
-      gsap.fromTo(host, { '--fill': '0%' }, { '--fill': '100%', ease: 'none',
-        scrollTrigger: { trigger: host, start: 'top 62%', end: 'bottom 62%', scrub: 0.3 } });
+      if (scope) {
+        // the beam writes the trace as the chapters pass the 62% line
+        gsap.fromTo(scope, { p: 0 }, { p: 1, ease: 'none', onUpdate: scope.draw,
+          scrollTrigger: { trigger: host, start: 'top 62%', end: 'bottom 62%', scrub: 0.3 } });
+      } else {
+        // the beam fills the spine as the trace passes the 62% line
+        gsap.fromTo(host, { '--fill': '0%' }, { '--fill': '100%', ease: 'none',
+          scrollTrigger: { trigger: host, start: 'top 62%', end: 'bottom 62%', scrub: 0.3 } });
+      }
 
       items.forEach(function (li) {
         // a dot lights once the beam reaches it, and dims again above it
@@ -803,9 +1185,22 @@
     function finish() {
       if (done) return;
       done = true;
-      el.classList.add('gone');
       if (skip && skip.parentNode) skip.parentNode.removeChild(skip);
-      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 600);
+      if (MOTION) {
+        // power-on: the boot log collapses to a line, the hero opens out of it
+        TUNE.boot = 1; TUNE.apply();
+        var k = { v: 1 };
+        gsap.timeline()
+          .to(el, { scaleY: 0.004, filter: 'brightness(4)', duration: 0.24, ease: 'power3.in' })
+          .set(el, { display: 'none' })
+          .call(function () { FIELD.acquire(); })
+          .to(k, { v: 0, duration: 0.85, ease: 'expo.out',
+                   onUpdate: function () { TUNE.boot = k.v; TUNE.apply(); },
+                   onComplete: function () { if (el.parentNode) el.parentNode.removeChild(el); } }, '+=0.12');
+      } else {
+        el.classList.add('gone');
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 600);
+      }
       startTyping();
     }
     if (skip) skip.addEventListener('click', finish);
@@ -1037,34 +1432,21 @@
 
 
   /* ========================================================
-     0b. EFFECT PICKER + SCROLL CUE
+     0b. SCROLL CUE
+         (the bloom / beam / tear picker is retired: velocity bloom is the one effect)
      ======================================================== */
-  (function fxPicker() {
-    var mount = document.getElementById('fx');
-    var MODES = [
-      { id: 1, label: 'bloom' },
-      { id: 2, label: 'beam' },
-      { id: 3, label: 'tear' }
-    ];
-    var active = 1;
-    function apply(id) {
-      active = id;
-      if (window.__setFieldFx) window.__setFieldFx(id);
-      if (mount) [].forEach.call(mount.querySelectorAll('button'), function (b) {
-        b.setAttribute('aria-pressed', String(+b.dataset.id === id));
+  (function presets() {
+    [].forEach.call(document.querySelectorAll('.presets a[data-go]'), function (a) {
+      a.addEventListener('click', function (e) {
+        var el = document.getElementById(a.getAttribute('data-go'));
+        if (!el || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        FIELD.degauss();
+        el.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' });
+        el.setAttribute('tabindex', '-1');
+        el.focus({ preventScroll: true });
       });
-    }
-    if (mount) {
-      MODES.forEach(function (m, i) {
-        if (i) { var s = document.createElement('span'); s.className = 'sep'; s.textContent = '/'; mount.appendChild(s); }
-        var b = document.createElement('button');
-        b.type = 'button'; b.textContent = m.label; b.dataset.id = m.id;
-        b.setAttribute('aria-pressed', String(m.id === active));
-        b.addEventListener('click', function () { apply(m.id); });
-        mount.appendChild(b);
-      });
-    }
-    apply(active);
+    });
   })();
 
   (function scrollCue() {
@@ -1166,6 +1548,7 @@
     function goto(id) {
       var el = document.getElementById(id);
       if (!el) return;
+      FIELD.degauss();
       el.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' });
       // move focus for keyboard + screen-reader users without a visible jump
       el.setAttribute('tabindex', '-1');
@@ -1372,17 +1755,105 @@
       if (typed) rec.fromTo(typed, { y: 0, opacity: 1 }, { y: 74, opacity: 0.1, ease: 'none' }, 0);
     }
 
-    // power-on: under 0.4s, brightness and blur only, no travel
-    [].forEach.call(document.querySelectorAll('section.pane:not(#hero) > .eyebrow'), function (el) {
-      gsap.set(el, { opacity: 0 });
+    // power-on: each channel's heading comes up like a tube warming -
+    // a hot horizontal line first, then the picture opens vertically
+    [].forEach.call(document.querySelectorAll('section.pane:not(#hero)'), function (sec) {
+      var title = sec.querySelector(':scope > .scr-title');
+      var plate = sec.querySelector(':scope > .scr-plate');
+      if (!title) return;
+      gsap.set(title, { opacity: 0 });
       var on = gsap.timeline({ paused: true })
-        .set(el, { opacity: 0.85, filter: 'brightness(2.4) blur(1.5px)' })
-        .to(el, { opacity: 0.3, duration: 0.06, ease: 'none' }, 0.06)
-        .to(el, { opacity: 1, filter: 'brightness(1) blur(0px)', duration: 0.26, ease: 'expo.out' })
-        .set(el, { clearProps: 'filter' });
-      ST.create({ trigger: el.parentNode, start: 'top 88%', once: true, onEnter: function () { on.play(); } });
+        .fromTo(title, { opacity: 1, scaleY: 0.03, scaleX: 0.7, filter: 'brightness(3.2) blur(1.5px)' },
+                       { scaleX: 1, duration: 0.16, ease: 'power2.out' })
+        .to(title, { scaleY: 1, filter: 'brightness(1) blur(0px)', duration: 0.42, ease: 'expo.out' })
+        .set(title, { clearProps: 'filter,transform' });
+      if (plate) on.fromTo(plate, { opacity: 0.2 }, { opacity: 1, duration: 0.05, repeat: 3, yoyo: true, ease: 'none' }, 0)
+                   .set(plate, { opacity: 1 });
+      ST.create({ trigger: sec, start: 'top 82%', once: true, onEnter: function () { on.play(); } });
+
+      // the signal meter fills as you read through the channel
+      var sig = sec.querySelector('.sig');
+      if (sig) ST.create({ trigger: sec, start: 'top 75%', end: 'bottom 60%',
+        onUpdate: function (s) { sig.style.setProperty('--sig', (Math.round(s.progress * 12) / 12).toFixed(4)); },
+        onLeave: function () { sig.style.setProperty('--sig', '1'); },
+        onLeaveBack: function () { sig.style.setProperty('--sig', '0'); } });
     });
+
+    // the hero's reticle opens out and fades as the hero recedes
+    var cal = document.querySelector('#hero .cal');
+    if (cal && heroEl) gsap.fromTo(cal, { scale: 1, opacity: 1 }, { scale: 1.35, opacity: 0, ease: 'none',
+      scrollTrigger: { trigger: heroEl, start: 'top top', end: '+=70%', scrub: 0.4 } });
   });
+
+  /* ========================================================
+     11b. TUNING
+          One scroll handler drives the channel shutter: as a
+          section boundary crosses mid-glass the picture closes
+          to a hot line and the next channel opens out of it.
+          Driven by position, not time, so it is reversible and
+          exactly as fast as the visitor's hand. The same
+          shutter carries the boot-to-hero power-on (TUNE.boot).
+     ======================================================== */
+  (function tuning() {
+    var sh = document.getElementById('shutter');
+    var osd = document.getElementById('osd');
+    var osdCh = document.getElementById('osd-ch');
+    var osdName = document.getElementById('osd-name');
+    var out = document.getElementById('bz-ch');
+    var secs = [].slice.call(document.querySelectorAll('#tube > section.pane'));
+    if (!sh || !secs.length) return;
+    var tops = [], cur = -1, kScroll = 0, osdTl = null;
+
+    function chOf(sec) { var b = sec.querySelector('.scr-ch b'); return b ? b.textContent : 'cal'; }
+    function nameOf(sec) { var h = sec.querySelector(':scope > .scr-title'); return h ? h.textContent : 'calibration'; }
+    function measure() {
+      var y = window.pageYOffset || 0;
+      tops = secs.map(function (s) { return s.getBoundingClientRect().top + y; });
+    }
+    function apply() {
+      var k = Math.max(kScroll, TUNE.boot);
+      sh.style.setProperty('--k', k.toFixed(4));
+    }
+    TUNE.apply = apply;
+
+    function showOsd(i) {
+      if (!osd) return;
+      osdCh.textContent = chOf(secs[i]);
+      osdName.textContent = nameOf(secs[i]);
+      if (!MOTION) return;
+      if (osdTl) osdTl.kill();
+      osdTl = gsap.timeline()
+        .fromTo(osd, { opacity: 0, filter: 'brightness(2.6) blur(1px)' },
+                     { opacity: 1, filter: 'brightness(1) blur(0px)', duration: 0.18, ease: 'power2.out' })
+        .to(osd, { opacity: 0, duration: 0.5, ease: 'power1.in' }, '+=1.25');
+    }
+
+    function update() {
+      var vh = innerHeight || 800, mid = (window.pageYOffset || 0) + vh * 0.5;
+      // which channel owns the middle of the glass
+      var i = 0;
+      for (var n = 0; n < tops.length; n++) if (tops[n] <= mid) i = n;
+      if (i !== cur) {
+        var first = cur === -1;
+        if (!first && MOTION) FIELD.burn(secs[cur].querySelector(':scope > .scr-title, :scope > .callsign'));
+        cur = i;
+        if (out) out.textContent = chOf(secs[i]);
+        if (!first && i > 0) showOsd(i);
+        else if (osd && i === 0) gsap.set(osd, { opacity: 0 });
+      }
+      // (the scroll shutter is retired: the field's beam seam carries channel changes;
+      //  the shutter now only performs the boot-to-hero power-on)
+    }
+
+    if (G_OK) {
+      ST.addEventListener('refresh', function () { measure(); update(); });
+      ST.create({ start: 0, end: 'max', onUpdate: update });
+    } else {
+      addEventListener('scroll', update, { passive: true });
+      addEventListener('resize', function () { measure(); update(); }, { passive: true });
+    }
+    measure(); update();
+  })();
 
   /* ========================================================
      12. PASSIVE RECON
@@ -1585,7 +2056,7 @@
       view.classList.remove('swap'); void view.offsetWidth; view.classList.add('swap');
       view.innerHTML =
         '<img src="' + esc(sh.src1) + '" srcset="' + esc(sh.src1) + ' 1280w, ' + esc(sh.src) + ' 2400w" ' +
-        'sizes="(max-width: 1160px) 100vw, 1060px" alt="vapt.console ' + esc(sh.title) + ' screen" decoding="async">' +
+        'sizes="(max-width: 1160px) 100vw, 1060px" alt="vapt.console ' + esc(sh.title) + ' screen" width="1280" height="658" decoding="async">' +
         sh.spots.map(function (sp, n) {
           return '<button type="button" class="spot" data-s="' + n + '" data-x="' + sp[0] + '" data-y="' + sp[1] + '" aria-label="Note ' + (n + 1) + '">' + (n + 1) + '</button>';
         }).join('');
@@ -1615,7 +2086,7 @@
       lb.className = 'lb';
       lb.innerHTML = '<div class="lb-bar"><b>' + esc(sh.title) + '</b> full size \u00b7 scroll to pan' +
                      '<button type="button" class="lb-x" aria-label="Close full size view">esc \u00d7</button></div>' +
-                     '<div class="lb-scroll"><img src="' + esc(sh.src) + '" alt="vapt.console ' + esc(sh.title) + ' screen, full size"></div>';
+                     '<div class="lb-scroll"><img src="' + esc(sh.src) + '" alt="vapt.console ' + esc(sh.title) + ' screen, full size" width="2400" height="1233"></div>';
       var el = lb;
       root.appendChild(el);
       requestAnimationFrame(function () { if (el.parentNode) el.classList.add('in'); });

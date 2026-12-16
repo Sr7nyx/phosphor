@@ -20,6 +20,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/IBMPlexMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/VT323-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/IBMPlexSans-Light.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
@@ -30,8 +31,6 @@
 <div id="status">
   <b>SUNTERRESAA</b>
   <span class="hide-sm" id="theme" aria-label="Colour theme"></span>
-  <span class="hide-sm sep-b">|</span>
-  <span class="hide-sm" id="fx" aria-label="Scroll effect"></span>
   <span class="spacer"></span>
   <span class="hide-sm">UPTIME <b id="up">00:00:00</b></span>
   <span class="live">SECURITY CONSULTANT</span>
@@ -40,15 +39,33 @@
 <div id="tube">
 
   <section id="hero" class="pane">
-    <p class="eyebrow">Penetration testing &middot; Selangor, Malaysia &middot; AL AiN IT Consultants</p>
+    <svg class="cal" aria-hidden="true" viewBox="-100 -100 200 200" focusable="false">
+      <circle class="cal-ring" r="96"/><circle class="cal-ring cal-dim" r="70"/><circle class="cal-ring cal-dim" r="44"/>
+      <path class="cal-x" d="M-100 0H-50M50 0H100M0 -100V-50M0 50V100"/>
+      <path class="cal-tk" d="M96.0 0.0L86.0 0.0M95.6 8.4L90.7 7.9M94.5 16.7L89.6 15.8M92.7 24.8L87.9 23.6M90.2 32.8L85.5 31.1M87.0 40.6L82.5 38.5M83.1 48.0L74.5 43.0M78.6 55.1L74.5 52.2M73.5 61.7L69.7 58.5M67.9 67.9L64.3 64.3M61.7 73.5L58.5 69.7M55.1 78.6L52.2 74.5M48.0 83.1L43.0 74.5M40.6 87.0L38.5 82.5M32.8 90.2L31.1 85.5M24.8 92.7L23.6 87.9M16.7 94.5L15.8 89.6M8.4 95.6L7.9 90.7M0.0 96.0L0.0 86.0M-8.4 95.6L-7.9 90.7M-16.7 94.5L-15.8 89.6M-24.8 92.7L-23.6 87.9M-32.8 90.2L-31.1 85.5M-40.6 87.0L-38.5 82.5M-48.0 83.1L-43.0 74.5M-55.1 78.6L-52.2 74.5M-61.7 73.5L-58.5 69.7M-67.9 67.9L-64.3 64.3M-73.5 61.7L-69.7 58.5M-78.6 55.1L-74.5 52.2M-83.1 48.0L-74.5 43.0M-87.0 40.6L-82.5 38.5M-90.2 32.8L-85.5 31.1M-92.7 24.8L-87.9 23.6M-94.5 16.7L-89.6 15.8M-95.6 8.4L-90.7 7.9M-96.0 0.0L-86.0 0.0M-95.6 -8.4L-90.7 -7.9M-94.5 -16.7L-89.6 -15.8M-92.7 -24.8L-87.9 -23.6M-90.2 -32.8L-85.5 -31.1M-87.0 -40.6L-82.5 -38.5M-83.1 -48.0L-74.5 -43.0M-78.6 -55.1L-74.5 -52.2M-73.5 -61.7L-69.7 -58.5M-67.9 -67.9L-64.3 -64.3M-61.7 -73.5L-58.5 -69.7M-55.1 -78.6L-52.2 -74.5M-48.0 -83.1L-43.0 -74.5M-40.6 -87.0L-38.5 -82.5M-32.8 -90.2L-31.1 -85.5M-24.8 -92.7L-23.6 -87.9M-16.7 -94.5L-15.8 -89.6M-8.4 -95.6L-7.9 -90.7M-0.0 -96.0L-0.0 -86.0M8.4 -95.6L7.9 -90.7M16.7 -94.5L15.8 -89.6M24.8 -92.7L23.6 -87.9M32.8 -90.2L31.1 -85.5M40.6 -87.0L38.5 -82.5M48.0 -83.1L43.0 -74.5M55.1 -78.6L52.2 -74.5M61.7 -73.5L58.5 -69.7M67.9 -67.9L64.3 -64.3M73.5 -61.7L69.7 -58.5M78.6 -55.1L74.5 -52.2M83.1 -48.0L74.5 -43.0M87.0 -40.6L82.5 -38.5M90.2 -32.8L85.5 -31.1M92.7 -24.8L87.9 -23.6M94.5 -16.7L89.6 -15.8M95.6 -8.4L90.7 -7.9"/>
+      <text class="cal-t" x="0" y="-80" text-anchor="middle">focus</text>
+      <text class="cal-t" x="0" y="88" text-anchor="middle">conv</text>
+      <text class="cal-t" x="-84" y="-4" text-anchor="end">h</text>
+      <text class="cal-t" x="84" y="-4">v</text>
+    </svg>
+    <span class="reg reg-tl" aria-hidden="true"></span><span class="reg reg-tr" aria-hidden="true"></span>
+    <span class="reg reg-bl" aria-hidden="true"></span><span class="reg reg-br" aria-hidden="true"></span>
+    <p class="eyebrow src"><span class="src-k">src</span> Penetration testing &middot; Selangor, Malaysia &middot; AL AiN IT Consultants</p>
     <h1 class="callsign">SUNTERRESAA</h1>
     <p class="tagline">Until August 2026 I tested AirAsia’s production web assets every week. I build the tooling I wanted to exist — <em>vapt.console</em>, which puts a sceptical reviewer between a scanner and an analyst’s time.</p>
+    <nav class="presets" aria-label="Jump to a channel">
+      <a href="#findings-sec" data-go="findings-sec"><b>1</b>findings</a>
+      <a href="#trace-sec" data-go="trace-sec"><b>3</b>the story</a>
+      <a href="#contact-sec" data-go="contact-sec"><b>6</b>contact</a>
+      <a href="/resume.pdf"><b>pdf</b>resume</a>
+    </nav>
     <div id="typed"><span class="caret"></span></div>
-    <div id="scrollcue" aria-hidden="true">scroll <span>↓</span></div>
+    <div id="scrollcue" aria-hidden="true"><b class="ramp"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></b> scroll <span>↓</span></div>
   </section>
 
   <section class="pane" id="findings-sec">
-    <p class="eyebrow">Findings register</p>
+    <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>01</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">key 1</span></div>
+    <h2 class="scr-title">findings register</h2>
     <div class="f-head">
       <div>SEV</div>
       <div class="h-id">ID</div>
@@ -64,19 +81,22 @@
 
 
   <section class="pane" id="skills-sec">
-    <p class="eyebrow">Capabilities</p>
+    <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>02</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">key 2</span></div>
+    <h2 class="scr-title">capabilities</h2>
     <div id="skills" class="skills"></div>
   </section>
 
   <section class="pane" id="trace-sec">
-    <p class="eyebrow">The story so far</p>
+    <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>03</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">key 3</span></div>
+    <h2 class="scr-title">the story so far</h2>
     <p class="tagline">Seven chapters and one question: how do you prove a claim without trusting whoever makes it? Each chapter comes with its source.</p>
     <ol id="st-index" class="st-index" aria-label="Chapters"></ol>
     <ol id="trace" class="trace"></ol>
   </section>
 
   <section class="pane" id="recon-sec">
-    <p class="eyebrow">Passive recon</p>
+    <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>04</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">key 4</span></div>
+    <h2 class="scr-title">passive recon</h2>
     <p class="tagline">Every site you visit can read the following without asking.
     This one read it in your browser, showed you, and <em>stored none of it</em> &mdash;
     nothing left this page.</p>
@@ -90,9 +110,10 @@
   </section>
 
   <section class="pane" id="replay-sec">
-    <p class="eyebrow">Replay</p>
+    <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>05</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">key 5</span></div>
+    <h2 class="scr-title">replay</h2>
     <div id="rp-tabs" class="rp-tabs" role="tablist" aria-label="Choose a demo"></div>
-    <h2 id="rp-title" class="rp-title"></h2>
+    <h3 id="rp-title" class="rp-title"></h3>
     <p id="rp-blurb" class="tagline"></p>
 
     <div id="replay">
@@ -107,8 +128,9 @@
     </div>
   </section>
 
-  <section class="pane">
-    <p class="eyebrow">Console</p>
+  <section class="pane" id="console-sec">
+    <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>&gt;_</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">aux</span></div>
+    <h2 class="scr-title">console</h2>
     <div id="console">
       <div id="log" role="log" aria-live="polite"></div>
       <div class="prompt-row">
@@ -121,21 +143,27 @@
   </section>
 
   <section class="pane" id="contact-sec">
-    <p class="eyebrow">Contact</p>
+    <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>06</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">key 6</span></div>
+    <h2 class="scr-title">contact</h2>
     <p class="tagline">Open to conversations about penetration testing, vulnerability management and AI security &mdash; and about the security of LLM pipelines. Authorised engagements only.</p>
-    <ul class="links">
-      <li><a href="mailto:sunterresa@gmail.com">email</a></li>
-      <li><a href="https://www.linkedin.com/in/sunterresaa-sankar" rel="noopener noreferrer me">linkedin</a></li>
-      <li><a href="https://github.com/Sr7nyx" rel="noopener noreferrer me">github</a></li>
-      <li><a href="/resume.pdf">resume</a></li>
+    <ul class="links tx">
+      <li><a href="mailto:sunterresa@gmail.com"><span class="tx-k">tx 1</span><span class="tx-l">email</span><span class="tx-v">sunterresa@gmail.com</span></a></li>
+      <li><a href="https://www.linkedin.com/in/sunterresaa-sankar" rel="noopener noreferrer me"><span class="tx-k">tx 2</span><span class="tx-l">linkedin</span><span class="tx-v">in/sunterresaa-sankar</span></a></li>
+      <li><a href="https://github.com/Sr7nyx" rel="noopener noreferrer me"><span class="tx-k">tx 3</span><span class="tx-l">github</span><span class="tx-v">github.com/Sr7nyx</span></a></li>
+      <li><a href="/resume.pdf"><span class="tx-k">tx 4</span><span class="tx-l">resume</span><span class="tx-v">resume.pdf</span></a></li>
     </ul>
     <hr class="rule">
-    <footer>No trackers &middot; No cookies &middot; CSP enforced &middot; Built 2026</footer>
+    <footer><span class="eob">end of broadcast</span> No trackers &middot; No cookies &middot; CSP enforced &middot; Built 2026</footer>
   </section>
 
 </div>
 
+<div id="shutter" aria-hidden="true">
+  <i class="sh-top"></i><i class="sh-bot"></i><i class="sh-noise"></i><i class="sh-line"></i>
+</div>
+<div id="osd" aria-hidden="true"><b id="osd-ch">00</b><span id="osd-name"></span></div>
 <div id="lamp" aria-hidden="true"></div>
+<div id="bezel" aria-hidden="true"><span class="bz-name">phosphor</span><span class="bz-ch">ch <b id="bz-ch">--</b></span></div>
 <div class="glass grille"></div>
 <div class="glass hum"></div>
 <div class="glass vig"></div>
