@@ -792,7 +792,7 @@
       ['', ''],
       ['LOADING OPERATOR PROFILE', 'dimline'],
       ['  handle ....... SUNTERRESAA', ''],
-      ['  role ......... senior penetration tester', ''],
+      ['  role ......... security consultant', ''],
       ['  clearance .... authorised engagements only', ''],
       ['', ''],
       ['<span class="ok">READY</span>', '']
