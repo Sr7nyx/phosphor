@@ -95,100 +95,104 @@
     /* Six channel programmes share one scene shader. Each screen row
        belongs to whichever section is behind it, so the background
        changes exactly at the content's own section boundary, and that
-       boundary is drawn as the electron beam rewriting the screen.
-       uGate switches the alternative fly-through (gates) treatment. */
+       boundary is drawn as the electron beam rewriting the screen. */
     var SCENE = `#version 300 es
 precision highp float;
 in vec2 v; out vec4 o;
-uniform vec2 uRes; uniform float uT; uniform float uVel; uniform float uFx;
+uniform vec2 uRes; uniform float uT; uniform float uVel;
 uniform float uDense; uniform float uSweep; uniform float uHoriz;
-uniform vec4 uSeg[96]; uniform float uSegN; uniform float uWire; uniform vec3 uWC;
+uniform vec4 uSeg[128]; uniform float uSegZ[128]; uniform float uSegN; uniform float uWire; uniform vec3 uWC;
 uniform float uProg[3]; uniform vec2 uSeam; uniform float uScope;
-uniform float uGate; uniform float uTravel;
-float segDist(vec2 p, vec2 a, vec2 b){
-  vec2 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
-  return length(pa - ba * h);
-}
+uniform sampler2D uGlyph;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float ASP(){ return uRes.x / uRes.y; }
-
-float gates(vec2 p, float horizon, float camZ){
-  float I = 0.0;
-  for(int k = 0; k < 9; k++){
-    float z = (float(k) + 1.0) * 10.0 - camZ;
-    if(z < 0.18 || z > 70.0) continue;
-    float s = 1.0 / z;
-    float yb = horizon - s, yt = horizon + 0.62 * s;
-    float xr = 1.35 * s / 0.9;
-    float dv = (p.y > yb && p.y < yt) ? abs(abs(p.x) - xr) : 1e3;
-    float dt = (abs(p.x) < xr) ? abs(p.y - yt) : 1e3;
-    float d = min(dv, dt);
-    float lw = 0.0022 + s * 0.006;
-    float near = exp(-z * 0.045);
-    float pass = exp(-z * 0.9) * 2.6;
-    I += smoothstep(lw, 0.0, d) * (0.95 * near + pass) + exp(-d * 34.0) * 0.16 * near;
-    float di = min((p.y > yb && p.y < yt - 0.12 * s) ? abs(abs(p.x) - xr * 0.86) : 1e3,
-                   (abs(p.x) < xr * 0.86) ? abs(p.y - (yt - 0.12 * s)) : 1e3);
-    I += smoothstep(lw * 0.7, 0.0, di) * 0.35 * near;
-  }
-  return I;
+/* antialiased line: d distance, w half-width, f pixel footprint, all in one
+   unit. Lines thinner than a pixel get dimmer instead of breaking up. */
+float ln(float d, float w, float f){
+  float e = max(w, f * 0.5);
+  return (1.0 - smoothstep(e - f * 0.5, e + f, d)) * min(1.0, w / e);
 }
+float sq(float x){ return x * x; }
+/* fixed stars above the horizon, a few of them breathing */
+float stars(vec2 p, float horizon){
+  if(p.y < horizon + 0.02) return 0.0;
+  vec2 g = p * 26.0, c = floor(g);
+  float h = hash(c + 11.0);
+  if(h < 0.90) return 0.0;
+  vec2 o2 = vec2(hash(c + 3.0), hash(c + 5.0)) * 0.7 + 0.15;
+  float d = length(g - c - o2) / 26.0;
+  float m = 0.25 + 0.75 * hash(c + 8.0);
+  float tw = 0.75 + 0.25 * sin(uT * (0.6 + m) + h * 90.0);
+  return exp(-sq(d * uRes.y / 1.15)) * m * tw * 0.8 * smoothstep(0.02, 0.16, p.y - horizon);
+}
+float skyglow(float y){ y = abs(y); return exp(-y * 26.0) * 0.26 + exp(-y * 7.0) * 0.075; }
 
 float grid(vec2 p, float horizon){
   float I = 0.0;
-  float scroll = uGate > 0.5 ? uTravel + uT * 0.12 : uT * 0.55;
-  float beamRate = (7.0 + (uFx > 1.5 && uFx < 2.5 ? uVel * 26.0 : 0.0)) * uSweep;
-  float sweepZ = scroll + mod(uT * beamRate, 62.0) + 1.5;
+  float scroll = uT * 0.55;
+  float sweepZ = scroll + mod(uT * 7.0 * uSweep, 62.0) + 1.5;
   if(p.y < horizon){
     float d = 1.0 / (horizon - p.y);
     vec2  g = vec2(p.x * d * 0.9, d + scroll) * uDense;
+    vec2  fp = vec2(d * 0.9, d * d) / uRes.y * uDense;      // pixel footprint on the floor
     float fade = exp(-d * 0.055) * 0.95;
     vec2  fr = abs(fract(g) - 0.5);
-    float lw = 0.014 + d * 0.0016;
-    float gr = max(smoothstep(lw, 0.0, fr.x), smoothstep(lw, 0.0, fr.y));
-    I += gr * fade * 0.42;
-    vec2  cell = floor(g);
-    vec2  lp   = fract(g) - 0.5;
-    float h    = hash(cell);
-    if(h > 0.855){
-      float node = smoothstep(0.085, 0.005, length(lp));
-      float idle = 0.45 + 0.35 * sin(uT * 2.2 + h * 40.0);
-      float dz   = cell.y + 0.5 - sweepZ;
-      float lit  = exp(-dz * dz * 0.7);
-      I += node * fade * (idle + lit * 4.2);
+    float lw = 0.0075 + d * 0.0006;
+    I += max(ln(fr.x, lw, fp.x), ln(fr.y, lw, fp.y)) * fade * 0.62;
+    I += (exp(-fr.x * 26.0) + exp(-fr.y * 26.0)) * fade * 0.05 * exp(-d * 0.12);
+    // nodes sit where the lines cross
+    vec2  nc = floor(g), lp = fract(g) - 0.5;
+    float h  = hash(nc);
+    if(h > 0.80){
+      float dn = length(lp / max(vec2(1.0), fp * 14.0));
+      float dz = nc.y + 0.5 - sweepZ * uDense;
+      float lit = exp(-dz * dz * 0.7);
+      float idle = 0.35 + 0.3 * sin(uT * 2.2 + h * 40.0);
+      I += (ln(dn, 0.026, max(fp.x, fp.y)) * 1.1 + exp(-dn * 22.0) * 0.22) * fade * (idle + lit * 3.4);
     }
-    float dzb = g.y - sweepZ;
-    I += exp(-dzb * dzb * 1.1)  * fade * 0.85;
-    I += exp(-dzb * dzb * 0.06) * fade * 0.10;
+    float dzb = g.y - sweepZ * uDense;
+    I += exp(-dzb * dzb * 1.6) * fade * 0.55 + exp(-dzb * dzb * 0.06) * fade * 0.09;
   }
-  I += exp(-abs(p.y - horizon) * 26.0) * 0.30;
-  for(int i = 0; i < 7; i++){
-    float fi = float(i);
-    vec2 mp = vec2(fract(hash(vec2(fi, 7.0)) + uT * (0.006 + fi * 0.0015)) * 2.0 - 1.0,
-                   horizon + 0.04 + hash(vec2(fi, 19.0)) * 0.34);
-    mp.x *= ASP() * 0.5;
-    I += smoothstep(0.006, 0.0, length(p - mp)) * 0.5;
-  }
-  if(uGate > 0.5) I += gates(p, horizon, scroll);
+  I += skyglow(p.y - horizon) + stars(p, horizon);
   return I;
 }
 
-/* 1 - capabilities: three lattices of points turning at different depths */
+/* 1 - capabilities: flying through a crystal. Two families of planes cut a
+   cubic lattice; each pixel's ray meets them and finds the nearest bond and
+   the nearest atom, so the parallax between near and far cells is true. */
 float lattice(vec2 p){
-  float I = 0.0;
-  for(int L = 0; L < 3; L++){
-    float fl = float(L);
-    float a = uT * 0.045 * (1.0 + fl * 0.5) + fl * 1.3;
-    mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a));
-    vec2 q = R * (p * (3.2 + fl * 2.6)) + vec2(uT * 0.05 * (fl + 1.0), uT * 0.02);
-    vec2 f = fract(q) - 0.5;
-    float lum = 1.0 / (1.0 + fl * 1.15);
-    I += smoothstep(0.065, 0.0, length(f)) * 0.75 * lum;
-    vec2 fa = abs(f);
-    I += (smoothstep(0.010, 0.0, fa.x) + smoothstep(0.010, 0.0, fa.y)) * 0.045 * lum;
-    float h = hash(floor(q) + fl * 17.0);
-    if(h > 0.93) I += smoothstep(0.11, 0.0, length(f)) * (0.5 + 0.6 * sin(uT * 3.0 + h * 50.0)) * lum;
+  float yw = 0.52 + 0.20 * sin(uT * 0.05), pt = 0.26 + 0.10 * sin(uT * 0.037 + 1.0);
+  vec3 rd = normalize(vec3(p, 1.05));
+  rd.yz = mat2(cos(pt), -sin(pt), sin(pt), cos(pt)) * rd.yz;
+  rd.xz = mat2(cos(yw), -sin(yw), sin(yw), cos(yw)) * rd.xz;
+  vec3 ro = vec3(0.35 + uT * 0.03, 0.5, uT * 0.09);
+  float I = 0.0, pxa = 1.0 / uRes.y;
+  for(int k = 0; k < 2; k++){
+    // k 0: planes facing z (bonds along x and y, atoms); k 1: planes facing x (bonds along z)
+    vec3 o3 = k == 0 ? ro : ro.zyx, d3 = k == 0 ? rd : rd.zyx;
+    float sg = d3.z < 0.0 ? -1.0 : 1.0;
+    if(abs(d3.z) < 0.02) continue;
+    float z0 = sg > 0.0 ? ceil(o3.z) : floor(o3.z);
+    for(int i = 0; i < 8; i++){
+      float t = (z0 + float(i) * sg - o3.z) / d3.z;
+      if(t > 9.0) break;
+      vec2 q = o3.xy + d3.xy * t;
+      vec2 c = floor(q + 0.5), f = abs(q - c);
+      float fp = t * pxa / max(abs(d3.z), 0.25);
+      float fog = exp(-t * 0.30) * smoothstep(0.7, 2.4, t) * 1.25;
+      if(k == 0){
+        I += (ln(f.x, 0.0035, fp) + ln(f.y, 0.0035, fp)) * fog * 0.55;
+        float h = hash(c + (z0 + float(i) * sg) * 7.3);
+        float on = h > 0.86 ? 1.6 + 1.3 * sin(uT * 1.7 + h * 60.0) : 0.55;
+        float r = length(q - c);
+        I += (ln(r, 0.022, fp) * 1.2 + exp(-r * 24.0) * 0.20) * fog * on;
+        // a charge running along a bond
+        float run = fract(uT * 0.22 + h * 9.0) * 2.0 - 0.5;
+        if(h > 0.62) I += ln(f.y, 0.005, fp) * exp(-sq((fract(q.x) - run) * 9.0)) * fog * 1.5;
+      } else {
+        I += ln(f.y, 0.0035, fp) * fog * 0.55;
+      }
+    }
   }
   return I;
 }
@@ -196,7 +200,7 @@ float lattice(vec2 p){
 /* 2 - story: an oscilloscope screen whose trace moves with the timeline */
 float wave(float x){
   float ph = uScope * 14.0;
-  float y = 0.045 * sin(x * 8.0 + ph * 2.2 + uT * 0.7) - 0.03;
+  float y = 0.045 * sin(x * 8.0 + ph * 2.2 + uT * 0.22) - 0.03;
   float u = fract((x / ASP() + 0.5) * 2.5 - ph * 0.35) - 0.5;
   y += 0.20 * exp(-pow(u / 0.016, 2.0)) - 0.10 * exp(-pow((u - 0.03) / 0.02, 2.0));
   return y;
@@ -206,80 +210,113 @@ float scope(vec2 p){
   vec2 g = vec2((p.x / asp + 0.5) * 10.0, (p.y + 0.5) * 8.0);
   vec2 dI = abs(g - floor(g + 0.5));
   vec2 px = vec2(10.0 / uRes.x, 8.0 / uRes.y);
-  I += (smoothstep(px.x * 1.3, 0.0, dI.x) + smoothstep(px.y * 1.3, 0.0, dI.y)) * 0.09;
+  I += (ln(dI.x, px.x * 0.5, px.x) + ln(dI.y, px.y * 0.5, px.y)) * 0.11;
   vec2 m = abs(g * 5.0 - floor(g * 5.0 + 0.5)) / 5.0;
-  I += smoothstep(px.x * 1.2, 0.0, m.x) * step(abs(p.y), 0.012) * 0.22;
-  I += smoothstep(px.y * 1.2, 0.0, m.y) * step(abs(p.x), 0.012) * 0.22;
+  I += ln(m.x, px.x * 0.5, px.x) * step(abs(p.y), 0.007) * 0.30;
+  I += ln(m.y, px.y * 0.5, px.y) * step(abs(p.x), 0.007) * 0.30;
   float e = 0.002;
   float dy = (wave(p.x + e) - wave(p.x - e)) / (2.0 * e);
-  float d = abs(p.y - wave(p.x)) / sqrt(1.0 + dy * dy);
-  I += smoothstep(0.0055, 0.0, d) * 0.55 + exp(-d * 55.0) * 0.12;
+  float sl = sqrt(1.0 + dy * dy);
+  float d = abs(p.y - wave(p.x)) / sl;
+  // a real beam is brightest where it moves slowest, faint on the fast edges
+  float dwell = 0.45 + 0.75 / (1.0 + dy * dy * 0.12);
+  I += (ln(d, 0.0013, 1.0 / uRes.y) * 1.05 + exp(-d * 120.0) * 0.20 + exp(-d * 26.0) * 0.05) * dwell;
   float bx = fract(uT * 0.32) * asp - asp * 0.5;
-  I += smoothstep(0.006, 0.0, d) * exp(-pow((p.x - bx) * 7.0, 2.0)) * 1.1;
+  float tail = p.x < bx ? exp((p.x - bx) * 3.2) : 0.0;
+  I += (ln(d, 0.0016, 1.0 / uRes.y) * 1.1 + exp(-d * 80.0) * 0.18) * tail;
+  I += exp(-sq(length(vec2(p.x - bx, (p.y - wave(bx)))) * 190.0)) * 1.7;
   return I;
 }
 
-/* 3 - recon: a radar sweep with afterglow and contacts */
+/* 3 - recon: a plan-position radar. The sweep paints terrain clutter and
+   contacts, and everything it paints fades until the next pass. */
+float vnoise(vec2 x);
 float radar(vec2 p){
-  float asp = ASP();
-  vec2 c = asp > 1.0 ? vec2(asp * 0.21, -0.02) : vec2(0.0, 0.06);
-  vec2 q = p - c; float r = length(q); float R = asp > 1.0 ? 0.46 : 0.40;
-  float px = 1.5 / uRes.y, I = 0.0;
+  float asp = ASP(), px = 1.0 / uRes.y, I = 0.0;
+  vec2 c = asp > 1.0 ? vec2(asp * 0.24, -0.02) : vec2(0.0, 0.06);
+  vec2 q = p - c; float r = length(q), R = asp > 1.0 ? 0.46 : 0.40;
+  float a = atan(q.y, q.x);
+  float deg = a / 6.2832 * 360.0;
   if(r < R){
-    I += smoothstep(px * 1.2, 0.0, abs(fract(r / R * 4.0 + 0.5) - 0.5) * R / 4.0) * 0.15;
-    float a = atan(q.y, q.x);
-    I += smoothstep(px, 0.0, abs(fract(a / 6.2832 * 12.0 + 0.5) - 0.5) * r * 6.2832 / 12.0) * 0.06;
-    float sw = mod(uT * 1.1, 6.2832);
-    float da = mod(sw - a, 6.2832);
-    I += exp(-da * 2.6) * 0.26 + smoothstep(0.010, 0.0, da * r) * 0.55;
-    vec2 cell = floor(vec2((a + 3.1416) * 3.2, r * 12.0));
-    float h = hash(cell + 7.0);
-    if(h > 0.92){
-      vec2 cc = vec2((cell.x + 0.5) / 3.2 - 3.1416, (cell.y + 0.5) / 12.0);
-      vec2 bp = vec2(cos(cc.x), sin(cc.x)) * cc.y;
-      float age = mod(sw - cc.x, 6.2832);
-      I += smoothstep(0.011, 0.0, length(q - bp)) * exp(-age * 0.9) * 1.6;
+    float rg = r / R * 5.0;
+    I += ln(abs(fract(rg + 0.5) - 0.5) * R / 5.0, px * 0.5, px) * 0.20;
+    I += ln(abs(fract(deg / 30.0 + 0.5) - 0.5) * r * 0.5236, px * 0.5, px) * 0.10 * smoothstep(0.02, 0.10, r);
+    float da = mod(a + uT * 0.9, 6.2832);                 // clockwise, as radars turn
+    float after = exp(-da * 1.15);
+    vec2 w = q * 9.0;
+    float n = vnoise(w + 4.0) * 0.6 + vnoise(w * 2.3) * 0.3 + vnoise(w * 6.1) * 0.22;
+    float clutter = smoothstep(0.60, 0.80, n + 0.10 * (r / R)) * (0.55 + 0.45 * vnoise(q * 160.0));
+    I += clutter * after * 0.60 * smoothstep(0.02, 0.08, r);
+    I += exp(-da * 5.0) * 0.16 + ln(da * r, px, px) * 0.9 * step(da, 1.0);
+    for(int i = 0; i < 6; i++){
+      float fi = float(i);
+      float ba = hash(vec2(fi, 2.0)) * 6.2832 + uT * 0.012 * (hash(vec2(fi, 6.0)) - 0.5);
+      float br = (0.25 + 0.65 * hash(vec2(fi, 4.0))) * R;
+      vec2 bq = q - vec2(cos(ba), sin(ba)) * br;
+      float bd = mod(ba + uT * 0.9, 6.2832);
+      I += (exp(-sq(length(bq) * 190.0)) * 1.8 + exp(-length(bq) * 60.0) * 0.18) * exp(-bd * 0.55);
+      vec2 ab = abs(bq);                                   // tracking bracket
+      float bx = max(ab.x, ab.y);
+      if(hash(vec2(fi, 9.0)) > 0.45)
+        I += ln(abs(bx - 0.016), px * 0.5, px) * step(0.009, min(ab.x, ab.y)) * 0.65;
     }
   }
-  I += smoothstep(px * 1.6, 0.0, abs(r - R)) * 0.5;
-  return I * (asp > 1.0 ? 1.0 : 0.7);
+  // bearing ring
+  float tick = mod(floor(deg / 5.0 + 0.5), 6.0) < 0.5 ? 0.020 : 0.010;
+  if(r > R && r < R + tick) I += ln(abs(fract(deg / 5.0 + 0.5) - 0.5) * r * 0.08727, px * 0.6, px) * 0.45;
+  I += ln(abs(r - R), px * 0.8, px) * 0.75;
+  return I * (asp > 1.0 ? 1.0 : 0.75);
 }
 
-/* 4 - replay and console: columns of log characters falling past the glass */
-float rain(vec2 p){
-  vec2 uv = gl_FragCoord.xy / uRes.y;
-  float rows = 46.0;
-  vec2 g = vec2(uv.x * rows * 0.62, uv.y * rows);
+/* 4 - replay and console: a log scrolling past behind the glass, in the
+   page's own terminal face. Two depths; characters change as they fall. */
+float rainL(vec2 px, float ch, float seed){
+  vec2 g = vec2(px.x / (ch * 0.55), px.y / ch);
   vec2 cell = floor(g), f = fract(g);
-  float h = hash(vec2(cell.x, 3.0));
-  if(h < 0.38) return 0.0;
-  float speed = 3.0 + h * 8.0;
-  float yt = rows - g.y;
-  float headY = mod(uT * speed + h * 300.0, rows * 1.9);
-  float dist = headY - floor(yt);
-  if(dist < 0.0 || dist > 34.0) return 0.0;
-  vec2 sub = floor(f * vec2(3.0, 5.0));
-  float tick = floor(uT * (h > 0.85 ? 7.0 : 1.3));
-  float bit = step(0.48, hash(cell * 1.7 + sub * 0.37 + tick));
-  float inside = step(0.14, f.x) * step(f.x, 0.86) * step(0.1, f.y) * step(f.y, 0.9);
-  return (exp(-dist * 0.13) * 0.26 + step(dist, 0.99) * 0.6) * bit * inside;
+  float h = hash(vec2(cell.x, seed));
+  if(h < 0.50) return 0.0;
+  float span = 34.0 + 60.0 * hash(vec2(cell.x, seed + 1.0));
+  float head = mod(uT * (2.5 + 7.0 * hash(vec2(cell.x, seed + 2.0))) + h * 400.0, span + uRes.y / 6.0);
+  float dist = floor(head) - cell.y;
+  if(dist < 0.0 || dist > 30.0) return 0.0;
+  float swap = floor(uT * 0.22 + hash(cell) * 9.0);
+  float gi = floor(hash(cell + swap * 0.31 + seed) * 64.0);
+  vec2 uv = (vec2(mod(gi, 16.0), floor(gi / 16.0)) + clamp(f, 0.02, 0.98)) / vec2(16.0, 4.0);
+  float m = texture(uGlyph, uv).r;
+  return m * (exp(-dist * 0.12) * 0.60 + (dist < 1.0 ? 1.4 : 0.0));
+}
+float rain(vec2 p){
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  float k = uRes.y / 900.0; k = ASP() > 1.0 ? k : k * 1.15;
+  return rainL(px, 26.0 * k, 3.0) * 0.85 + rainL(px + 7.0, 15.0 * k, 21.0) * 0.34;
 }
 
 /* 5 - contact: the sign-off test card over a sinking floor */
 float card(vec2 p){
-  float asp = ASP();
-  float I = grid(p, uHoriz) * 0.55;
-  vec2 c = asp > 1.0 ? vec2(asp * 0.24, 0.12) : vec2(0.0, 0.24);
-  vec2 q = p - c; float r = length(q); float R = asp > 1.0 ? 0.27 : 0.2;
-  float px = 1.5 / uRes.y;
-  I += smoothstep(px * 1.5, 0.0, abs(r - R)) * 0.85 + smoothstep(px, 0.0, abs(r - R * 0.74)) * 0.32;
+  float asp = ASP(), px = 1.0 / uRes.y;
+  float I = grid(p, uHoriz) * 0.75;
+  vec2 c = asp > 1.0 ? vec2(asp * 0.27, 0.16) : vec2(0.0, 0.27);
+  vec2 q = p - c; float r = length(q), R = asp > 1.0 ? 0.25 : 0.18, bars = asp > 1.0 ? 1.0 : 0.45;
+  if(r < R) I *= smoothstep(R * 0.2, R * 1.1, r) * 0.6;
   float a = atan(q.y, q.x);
-  float sp = abs(fract(a / 6.2832 * 36.0) - 0.5) * r * 6.2832 / 36.0;
-  if(r < R * 0.74 && r > R * 0.12) I += smoothstep(px * 1.2, 0.0, sp) * 0.26 * (r / R);
-  if(r < R * 1.15) I += (smoothstep(px, 0.0, abs(q.x)) + smoothstep(px, 0.0, abs(q.y))) * 0.3;
-  vec2 bq = q - vec2(-R, -R * 1.34);
-  if(bq.y > 0.0 && bq.y < 0.045 && bq.x > 0.0 && bq.x < 2.0 * R)
-    I += (floor(bq.x / (2.0 * R) * 8.0) + 1.0) / 8.0 * 0.5;
+  // castellated rim, as on a broadcast card
+  float seg = step(0.5, fract(a / 6.2832 * 48.0));
+  I += seg * step(R * 0.965, r) * step(r, R) * 0.55;
+  I += ln(abs(r - R), px * 0.7, px) * 0.9 + ln(abs(r - R * 0.965), px * 0.5, px) * 0.5;
+  if(r < R * 0.965){
+    vec2 cr = abs(fract(q / (R * 0.25) + 0.5) - 0.5) * R * 0.25;
+    I += max(ln(cr.x, px * 0.5, px), ln(cr.y, px * 0.5, px)) * 0.16;
+    vec2 b = q / R;
+    if(abs(b.x) < 0.75 && b.y > 0.25 && b.y < 0.5) I += (floor((b.x + 0.75) / 0.1875) + 0.5) / 8.0 * 0.62 * bars;
+    if(abs(b.x) < 0.75 && b.y < -0.25 && b.y > -0.5){       // resolution gratings, coarse to fine
+      float s = floor((b.x + 0.75) / 0.3);
+      float fr = 24.0 + s * 18.0;
+      I += (0.5 + 0.5 * cos(b.x * fr * 3.1416)) * 0.50 * min(1.0, 2.2 / (fr * px / R * 3.1416 * 2.2 + 1.0) * 0.5 + 0.3);
+    }
+    float rr = r / R;
+    I += ln(abs(rr - 0.2) * R, px * 0.7, px) * 0.8;
+    if(rr < 0.2) I += (0.5 + 0.5 * cos(a * 24.0)) * 0.55 * smoothstep(0.0, 0.08, rr);
+  }
   return I;
 }
 
@@ -292,38 +329,50 @@ float vnoise(vec2 x){
   float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+// value and its slope along x, from the same four hashes
+vec2 vnoised(vec2 x){
+  vec2 i = floor(x), f = fract(x), u = f * f * (3.0 - 2.0 * f);
+  float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+  float l = mix(a, c, u.y), r = mix(b, d, u.y);
+  return vec2(mix(l, r, u.x), (r - l) * 6.0 * f.x * (1.0 - f.x));
+}
 float ridges(vec2 p){
-  float horizon = uHoriz, I = 0.0;
-  float travel = uT * 0.5;
-  float sweep = mod(uT * 4.5, 22.0) + 1.0;
-  for(int k = 0; k < 36; k++){
+  float horizon = uHoriz, I = 0.0, pxa = 1.0 / uRes.y;
+  float travel = uT * 0.42;
+  float sweep = mod(uT * 4.5, 24.0) + 1.0;
+  bool hit = false;
+  for(int k = 0; k < 46; k++){
     float fk = float(k);
-    float zr = 1.15 + (fk - fract(travel)) * 0.6;
-    if(zr < 0.9) continue;
+    float zr = 0.95 + (fk + 1.0 - fract(travel)) * 0.42;
     float id = fk + floor(travel);
     float s = 1.0 / zr;
+    if(p.y > horizon + s * 0.22 + 0.03) continue;    // above any crest this row can reach
     float wx = p.x * zr * 0.9;
-    float ex = wx - 1.05;
-    float env = exp(-ex * ex * 0.32) + 0.25 * exp(-(wx + 2.2) * (wx + 2.2) * 0.5);
-    float h = env * (0.62 * vnoise(vec2(wx * 1.25, id * 0.73)) + 0.38 * vnoise(vec2(wx * 3.4, id * 1.91)));
-    h = h * h * 1.15 + 0.04 * vnoise(vec2(wx * 7.0, id * 2.3));
-    float y = horizon - (1.0 - h) * s;
-    float d = p.y - y;
-    float lw = 0.0014 + s * 0.0016;
-    float fade = exp(-zr * 0.07);
-    float lit = exp(-pow(zr - sweep, 2.0) * 0.9) * 1.2;
-    I += smoothstep(lw, 0.0, abs(d)) * fade * (0.42 + lit);
-    I += exp(-abs(d) * 90.0) * fade * 0.06;
-    if(d < -lw){ I += 0.018 * fade; break; }
+    float ex = wx - 1.05, e2 = wx + 2.2;
+    float g1 = exp(-ex * ex * 0.32), g2 = 0.25 * exp(-e2 * e2 * 0.5);
+    float env = g1 + g2, denv = -0.64 * ex * g1 - e2 * g2;
+    vec2 n1 = vnoised(vec2(wx * 1.25, id * 0.511)), n2 = vnoised(vec2(wx * 3.4, id * 1.337));
+    float nn = 0.62 * n1.x + 0.38 * n2.x, dn = 0.775 * n1.y + 1.292 * n2.y;
+    float b = env * nn, db = denv * nn + env * dn;
+    vec2 n3 = zr < 7.0 ? vnoised(vec2(wx * 7.0, id * 2.3)) : vec2(0.5, 0.0);
+    float sink = smoothstep(1.1, 3.4, zr);            // rows settle as they reach the camera
+    float h = (b * b * 1.15) * sink + 0.03 * n3.x;
+    float slope = 0.9 * (2.3 * b * db * sink + 0.21 * n3.y);
+    float d = p.y - (horizon - (1.0 - h) * s);
+    float dl = abs(d) / sqrt(1.0 + slope * slope);
+    float fade = exp(-zr * 0.075) * smoothstep(0.95, 1.7, zr);
+    float lit = exp(-sq(zr - sweep) * 0.9);
+    float crest = smoothstep(0.05, 0.75, h);
+    I += ln(dl, 0.0009 + s * 0.0009, pxa) * fade * (0.68 + crest * 0.80 + lit * 1.5);
+    I += exp(-dl * 85.0) * fade * (0.05 + crest * 0.09 + lit * 0.16);
+    if(d < 0.0){
+      // the face below the crest catches light and falls off downhill
+      I += exp(d * (9.0 + zr * 3.0)) * fade * (0.025 + crest * 0.12 + lit * 0.08) * (0.65 + 0.35 * clamp(-slope, -1.0, 1.0));
+      hit = true; break;
+    }
   }
-  I += exp(-abs(p.y - horizon) * 26.0) * 0.30;
-  for(int i = 0; i < 7; i++){
-    float fi = float(i);
-    vec2 mp = vec2(fract(hash(vec2(fi, 7.0)) + uT * (0.006 + fi * 0.0015)) * 2.0 - 1.0,
-                   horizon + 0.04 + hash(vec2(fi, 19.0)) * 0.34);
-    mp.x *= ASP() * 0.5;
-    I += smoothstep(0.006, 0.0, length(p - mp)) * 0.5;
-  }
+  if(!hit) I += skyglow(p.y - horizon) + stars(p, horizon);
+  else I += skyglow(p.y - horizon) * 0.5;
   return I;
 }
 
@@ -357,13 +406,17 @@ void main(){
     }
   }
   if(uWire > 0.01 && length(p - uWC.xy) < uWC.z){
-    float dm = 1e3;
-    for(int i = 0; i < 96; i++){
+    float core = 0.0, halo = 0.0, pxa = 1.0 / uRes.y;
+    for(int i = 0; i < 128; i++){
       if(float(i) >= uSegN) break;
       vec4 sg = uSeg[i];
-      dm = min(dm, segDist(p, sg.xy, sg.zw));
+      vec2 pa = p - sg.xy, ba = sg.zw - sg.xy;
+      float d = length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-7), 0.0, 1.0));
+      float z = uSegZ[i];                                  // 0 far side, 1 near side
+      core = max(core, ln(d, 0.0009 + 0.0013 * z, pxa) * (0.24 + 1.15 * z * z));
+      halo = max(halo, exp(-d * 95.0) * (0.05 + 0.26 * z));
     }
-    I += (smoothstep(0.0042, 0.0, dm) * 0.95 + smoothstep(0.026, 0.0, dm) * 0.14) * uWire;
+    I += (core + halo) * uWire;
   }
   o = vec4(vec3(I), 1.0);
 }`;
@@ -373,37 +426,54 @@ void main(){
     var PERSIST = `#version 300 es
 precision highp float;
 in vec2 v; out vec4 o;
-uniform sampler2D uScene, uPrev, uBurn; uniform float uDecay; uniform float uBurnAmt;
+uniform sampler2D uScene, uPrev, uBurn; uniform float uDecay; uniform float uBurnAmt; uniform float uFloor;
 void main(){
   float s = texture(uScene, v).r;
   s = max(s, texture(uBurn, v).r * uBurnAmt);
-  float p = texture(uPrev, v).r * uDecay;
+  // the small floor lets every trail reach true black; nothing stains the glass
+  float p = max(texture(uPrev, v).r * uDecay - uFloor, 0.0);
   o = vec4(vec3(max(s, p)), 1.0);
+}`;
+
+    /* Light spill: the glow is a real blur of the picture, at a quarter
+       and a sixteenth of its size, so halos are round and soft and cost
+       very little. */
+    var BLUR = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform sampler2D uTex; uniform vec2 uDir; uniform float uKnee;
+float s(vec2 d){ float x = texture(uTex, v + d).r; return uKnee > 0.0 ? x * smoothstep(0.0, uKnee, x) : x; }
+void main(){
+  float c = s(vec2(0.0)) * 0.227;
+  c += (s(uDir * 1.385) + s(-uDir * 1.385)) * 0.316;
+  c += (s(uDir * 3.231) + s(-uDir * 3.231)) * 0.0703;
+  o = vec4(vec3(c), 1.0);
 }`;
 
     var PRESENT = `#version 300 es
 precision highp float;
 in vec2 v; out vec4 o;
-uniform sampler2D uTex; uniform vec2 uRes; uniform float uT; uniform float uVel; uniform float uFx;
-uniform vec3 uTint; uniform float uDeg; uniform float uAcq;
+uniform sampler2D uTex, uB1, uB2; uniform vec2 uRes; uniform float uT; uniform float uVel;
+uniform vec3 uTint; uniform float uDeg; uniform float uAcq; uniform float uCss;
+uniform vec4 uQ[12]; uniform float uQN;
 vec2 curve(vec2 uv, float k){
   uv = uv * 2.0 - 1.0;
   vec2 off = abs(uv.yx) / vec2(7.0, 5.5);
   uv += uv * off * off * k;
   return uv * 0.5 + 0.5;
 }
-float samp(vec2 uv){
-  if(uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
-  return texture(uTex, uv).r;
-}
+float inb(vec2 uv){ return step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0); }
+float samp(vec2 uv){ return texture(uTex, uv).r * inb(uv); }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5453); }
+/* phosphor under rising beam current: deep and saturated when faint, the
+   theme's colour in the middle, almost white where it is overdriven */
+vec3 ramp(float x){
+  vec3 deep = pow(uTint, vec3(1.75)) * vec3(1.0, 0.92, 0.92);
+  vec3 c = mix(deep, uTint, smoothstep(0.04, 0.55, x)) * min(x, 1.25);
+  return c + (mix(uTint, vec3(1.0), 0.62) - c * 0.55) * smoothstep(0.85, 2.1, x) * 0.85;
+}
 void main(){
   vec2 vv = v;
-  if(uFx > 2.5){
-    float band = step(0.5, fract(vv.y * 3.0 - uT * 1.3));
-    float tear = uVel * uVel * 0.18 * band;
-    vv.x = fract(vv.x + tear);
-  }
   if(uAcq > 0.001){
     float a2 = uAcq * uAcq;
     vv.y = fract(vv.y + a2 * 0.55 * sin(uT * 7.0) + a2 * uT * 0.9);
@@ -414,35 +484,39 @@ void main(){
     vec2 cc = vv - 0.5; float a = uDeg * 0.05 * sin(uT * 19.0);
     vv = 0.5 + mat2(cos(a), -sin(a), sin(a), cos(a)) * cc * (1.0 + 0.05 * uDeg);
   }
-  float sp = 0.014 * uDeg;
-  float r = samp(curve(vv + vec2(sp, 0.0), 1.02 + uDeg * 0.06));
-  float g = samp(curve(vv, 1.00));
-  float b = samp(curve(vv - vec2(sp, 0.0), 0.98 - uDeg * 0.06));
-  vec3  c = vec3(r, g, b);
   vec2 uv = curve(vv, 1.0);
-  vec2 px = 2.5 / uRes;
-  float bl = 0.0;
-  bl += samp(uv + vec2( px.x, 0.0));
-  bl += samp(uv + vec2(-px.x, 0.0));
-  bl += samp(uv + vec2( 0.0, px.y));
-  bl += samp(uv + vec2( 0.0,-px.y));
-  bl += samp(uv + px * 3.0);
-  bl += samp(uv - px * 3.0);
-  c += bl * 0.11;
-  float vb = (uFx > 0.5 && uFx < 1.5) ? uVel : 0.0;
-  vec3 col = c * uTint * (1.0 + vb * 0.55);
-  if(uDeg > 0.001){
-    vec3 rb = 0.5 + 0.5 * cos(6.2832 * (vv.y * 1.7 + vv.x * 0.8 + uT * 2.6 + vec3(0.0, 0.33, 0.67)));
-    col = mix(col, c * rb * 1.35 + col * 0.35, clamp(uDeg, 0.0, 1.0));
-    col *= 1.0 + uDeg * 0.5;
+  float b1 = texture(uB1, uv).r * inb(uv), b2 = texture(uB2, uv).r * inb(uv);
+  float glow = b1 * 0.42 + b2 * 0.62;
+
+  /* the picture gives way to what you are reading: behind each block of
+     text the beam current drops, with a soft edge */
+  vec2 css = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uCss;
+  float q = 1.0;
+  for(int i = 0; i < 12; i++){
+    if(float(i) >= uQN) break;
+    vec4 b = uQ[i];
+    vec2 e = max(abs(css - b.xy) - b.zw, 0.0);
+    q = min(q, smoothstep(-10.0, 130.0, length(e)));
   }
-  col += pow(max(c.g - 0.75, 0.0), 2.0) * vec3(0.6, 0.55, 0.42);
-  col *= 0.80 + 0.20 * sin(gl_FragCoord.x * 2.09);
-  col *= 0.86 + 0.14 * sin(gl_FragCoord.y * 3.14159);
-  col += (hash(gl_FragCoord.xy + fract(uT) * 91.7) - 0.5) * (0.030 + vb * 0.05);
-  col *= 1.0 - vb * 0.10 * sin(gl_FragCoord.y * 0.7 + uT * 40.0);
+  float kl = mix(0.30, 1.0, q), kg = mix(0.60, 1.0, q);
+
+  float x = samp(uv) * kl + glow * kg;
+  x *= 1.0 + uVel * 0.55;
+  vec3 col = ramp(x);
+  if(uDeg > 0.001){
+    float sp = 0.014 * uDeg;
+    vec3 c = vec3(samp(curve(vv + vec2(sp, 0.0), 1.02 + uDeg * 0.06)), samp(uv), samp(curve(vv - vec2(sp, 0.0), 0.98 - uDeg * 0.06))) + glow;
+    vec3 rb = 0.5 + 0.5 * cos(6.2832 * (vv.y * 1.7 + vv.x * 0.8 + uT * 2.6 + vec3(0.0, 0.33, 0.67)));
+    col = mix(col, c * rb * 1.35 + col * 0.35, clamp(uDeg, 0.0, 1.0)) * (1.0 + uDeg * 0.5);
+  }
+  // aperture grille, fine and in CSS pixels so every screen density matches;
+  // bright light spills over it. Scanlines are the glass layer's job.
+  float g = 0.5 + 0.5 * cos(gl_FragCoord.x / uCss * 2.0944);
+  col *= 1.0 - 0.16 * (1.0 - g) * (1.0 - smoothstep(0.5, 1.4, x));
+  // grain doubles as dither, so dark gradients never band
+  col += (hash(gl_FragCoord.xy + fract(uT) * 91.7) - 0.5) * (0.014 + uVel * 0.04);
   col += (hash(gl_FragCoord.xy * 0.5 + uT * 60.0) - 0.4) * 0.42 * uAcq * uTint;
-  float vg = pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 0.22);
+  float vg = pow(max(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 0.0), 0.22);
   col *= clamp(vg, 0.0, 1.0);
   o = vec4(max(col, 0.0), 1.0);
 }`;
@@ -462,12 +536,11 @@ void main(){
       return p;
     }
 
-    var pScene = prog(SCENE), pPers = prog(PERSIST), pPres = prog(PRESENT);
+    var pScene = prog(SCENE), pPers = prog(PERSIST), pBlur = prog(BLUR), pPres = prog(PRESENT);
     var U = {
       sceneRes: gl.getUniformLocation(pScene, 'uRes'),
       sceneT:   gl.getUniformLocation(pScene, 'uT'),
       sceneVel: gl.getUniformLocation(pScene, 'uVel'),
-      sceneFx:  gl.getUniformLocation(pScene, 'uFx'),
       sceneDen: gl.getUniformLocation(pScene, 'uDense'),
       sceneSwp: gl.getUniformLocation(pScene, 'uSweep'),
       sceneHor: gl.getUniformLocation(pScene, 'uHoriz'),
@@ -478,8 +551,17 @@ void main(){
       sceneProg: gl.getUniformLocation(pScene, 'uProg'),
       sceneSeam: gl.getUniformLocation(pScene, 'uSeam'),
       sceneScp:  gl.getUniformLocation(pScene, 'uScope'),
-      sceneGate: gl.getUniformLocation(pScene, 'uGate'),
-      sceneTrav: gl.getUniformLocation(pScene, 'uTravel'),
+      sceneSZ:   gl.getUniformLocation(pScene, 'uSegZ'),
+      sceneGl:   gl.getUniformLocation(pScene, 'uGlyph'),
+      persF:    gl.getUniformLocation(pPers, 'uFloor'),
+      blurTex:  gl.getUniformLocation(pBlur, 'uTex'),
+      blurDir:  gl.getUniformLocation(pBlur, 'uDir'),
+      blurKnee: gl.getUniformLocation(pBlur, 'uKnee'),
+      presB1:   gl.getUniformLocation(pPres, 'uB1'),
+      presB2:   gl.getUniformLocation(pPres, 'uB2'),
+      presCss:  gl.getUniformLocation(pPres, 'uCss'),
+      presQ:    gl.getUniformLocation(pPres, 'uQ'),
+      presQN:   gl.getUniformLocation(pPres, 'uQN'),
       persB:    gl.getUniformLocation(pPers, 'uBurn'),
       persBA:   gl.getUniformLocation(pPers, 'uBurnAmt'),
       presDeg:  gl.getUniformLocation(pPres, 'uDeg'),
@@ -491,8 +573,7 @@ void main(){
       presRes:  gl.getUniformLocation(pPres, 'uRes'),
       presT:    gl.getUniformLocation(pPres, 'uT'),
       presTint: gl.getUniformLocation(pPres, 'uTint'),
-      presVel:  gl.getUniformLocation(pPres, 'uVel'),
-      presFx:   gl.getUniformLocation(pPres, 'uFx')
+      presVel:  gl.getUniformLocation(pPres, 'uVel')
     };
 
     var vao = gl.createVertexArray();
@@ -503,10 +584,15 @@ void main(){
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
+    /* Half-float light. In 8 bits a faint trail rounds back up to itself and
+       never fades; in 16 it reaches black, and overdriven lines keep headroom. */
+    var HALF = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    var FLOOR = HALF ? 0.0006 : 0.0045;
     function target(w, h) {
       var t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      if (HALF) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -514,7 +600,7 @@ void main(){
       var f = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, f);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-      return { t: t, f: f };
+      return { t: t, f: f, w: w, h: h };
     }
     function drop(x) { if (!x) return; gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); }
 
@@ -543,7 +629,7 @@ void main(){
 
     /* Vector figure: line segments drawn INTO the scene pass, so the
        knot decays and blooms through the same phosphor pipeline. */
-    var SEG = new Float32Array(96 * 4);
+    var SEG = new Float32Array(128 * 4), SEGZ = new Float32Array(128);
 
     /* Where the solid lives. On the hero it floats top-right. Past the hero,
        on wide screens it docks into the empty margin rail, under the section
@@ -595,35 +681,37 @@ void main(){
        acquired its frequencies drift and it tangles; when the signal
        locks it settles into a clean 3:2:5 knot that slowly breathes. */
     function projectWire(t) {
-      var N = 96;
-      var cy = Math.cos(t * 0.11), sy = Math.sin(t * 0.11);
-      var cx = Math.cos(t * 0.07 + 0.5), sx = Math.sin(t * 0.07 + 0.5);
+      var N = 128;
+      // sway around the figure's most legible pose rather than tumble through
+      // the angles where it folds flat
+      var yaw = 1.54 + 0.55 * Math.sin(t * 0.17), pit = 1.48 + 0.30 * Math.sin(t * 0.11);
+      var cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pit), sx = Math.sin(pit);
       var acq = (typeof ACQ !== 'undefined') ? ACQ.v : 0;
       var jit = acq * acq;
       var fa = 3 + jit * Math.sin(t * 5.1) * 0.9;
       var fb = 2 + jit * Math.cos(t * 4.3) * 0.7;
       var fc = 5 + jit * Math.sin(t * 3.7 + 1.0) * 1.1;
-      var dl = t * 0.09;                               // phase drift: the knot breathes
+      var dl = 0.77 + 0.32 * Math.sin(t * 0.08);                               // phase drift: the knot breathes
       var R = WIRE.r * 1.3 * (1 + Math.sin(t * 0.7) * 0.02);
-      var px = [], py = [];
+      var px = [], py = [], pd = [];
       for (var i = 0; i <= N; i++) {
         var u = i / N * Math.PI * 2;
         var x = Math.sin(fa * u + dl), y = Math.sin(fb * u), z = Math.sin(fc * u + 0.6 + dl * 0.5);
         var x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
         var y1 = y * cx - z1 * sx; z1 = y * sx + z1 * cx;
         var pz = 1 / (2.8 - z1 * 0.9);
+        pd.push(Math.max(0, Math.min(1, z1 * 0.42 + 0.5)));
         px.push(WIRE.x + x1 * R * pz * 2.0 + (Math.random() - 0.5) * 0.02 * jit);
         py.push(WIRE.y + y1 * R * pz * 2.0);
       }
       for (var k = 0; k < N; k++) {
         SEG[k * 4] = px[k]; SEG[k * 4 + 1] = py[k];
         SEG[k * 4 + 2] = px[k + 1]; SEG[k * 4 + 3] = py[k + 1];
+        SEGZ[k] = (pd[k] + pd[k + 1]) / 2;
       }
       return N;
     }
 
-    var FX = 1;                  // 1 velocity-bloom | 2 beam-rate | 3 sync-tear | 0 off
-    window.__setFieldFx = function (n) { FX = n | 0; };
         var TINT = new Float32Array([1.0, 0.615, 0.10]);   // amber default
     window.__setFieldTint = function (r, g, b) { TINT[0] = r; TINT[1] = g; TINT[2] = b; };
     // pull whatever theme CSS is already applied, so the very first frame
@@ -639,10 +727,10 @@ void main(){
 
     var scale    = COARSE ? 0.70 : 1.0;
     var MIN      = 0.45;
-    var maxDpr   = COARSE ? 1.5 : 2;
+    var maxDpr   = 1.5;      // light is soft: past 1.5 the extra pixels only cost frames
 
     var W = 0, H = 0, lastCssW = 0, lastCssH = 0;
-    var scene = null, acc = [null, null], cur = 0;
+    var scene = null, acc = [null, null], glow = [null, null, null, null], cur = 0;
 
     function build() {
       var dpr = Math.min(window.devicePixelRatio || 1, maxDpr) * scale;
@@ -650,7 +738,13 @@ void main(){
       var h = Math.max(2, Math.floor(window.innerHeight * dpr));
       W = w; H = h; cv.width = W; cv.height = H;
       drop(scene); drop(acc[0]); drop(acc[1]);
+      glow.forEach(drop);
       scene = target(W, H); acc = [target(W, H), target(W, H)]; cur = 0;
+      var w4 = Math.max(2, W >> 2), h4 = Math.max(2, H >> 2), w16 = Math.max(2, W >> 4), h16 = Math.max(2, H >> 4);
+      glow = [target(w4, h4), target(w4, h4), target(w16, h16), target(w16, h16)];
+      [scene, acc[0], acc[1]].concat(glow).forEach(function (x) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, x.f); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      });
       lastCssW = window.innerWidth; lastCssH = window.innerHeight;
     }
 
@@ -663,7 +757,7 @@ void main(){
       rzTimer = setTimeout(function () {
         var dw = window.innerWidth !== lastCssW;
         var dh = Math.abs(window.innerHeight - lastCssH) > 140;
-        if (dw || dh) build();
+        if (dw || dh) stale = true;
       }, 160);
     }
     addEventListener('resize', onResize, { passive: true });
@@ -671,6 +765,7 @@ void main(){
     build();
 
     var t0 = performance.now();
+    var lastNow = t0, stale = false;
     var running = true, queued = false, lost = false;
 
 
@@ -690,31 +785,65 @@ void main(){
        every frame we find which sections are behind the glass and where
        their edges sit, so the shader can paint each band with its own
        programme and draw the beam on the seam between them. */
-    var GATES = document.documentElement.getAttribute('data-transit') === 'gates';
     var PROGMAP = { 'hero': 6, 'findings-sec': 0, 'skills-sec': 1, 'trace-sec': 2,
                     'recon-sec': 3, 'replay-sec': 4, 'console-sec': 4, 'contact-sec': 5 };
     var CHSECS = [].slice.call(document.querySelectorAll('#tube > section.pane'));
     var PROG = new Float32Array([0, 0, 0]);
     var SEAM = new Float32Array([2, 2]);
-    var TRAVEL = 0;
+    /* Reading blocks: the field dims behind these (see PRESENT). */
+    var READ = CHSECS.map(function () { return null; });
+    var READSEL = '.scr-plate, .tagline, #typed, .presets, .eyebrow.src, #findings, .f-head, #skills, .skills, .st-index, .st-main, #recon, #replay, #console, .links.tx, footer';
+    var QUIET = new Float32Array(12 * 4), QN = 0;
+    function quiet(i, vh) {
+      var els = READ[i];
+      if (!els || !els.length) els = READ[i] = [].slice.call(CHSECS[i].querySelectorAll(READSEL));
+      for (var n = 0; n < els.length && QN < 12; n++) {
+        var r = els[n].getBoundingClientRect();
+        if (r.bottom < -60 || r.top > vh + 60 || r.width < 2 || r.height < 2) continue;
+        // blocks near the left edge run to it, so no bright sliver is left beside them
+        var L = r.left < 260 ? -140 : r.left;
+        QUIET[QN * 4] = (L + r.right) / 2; QUIET[QN * 4 + 1] = r.top + r.height / 2;
+        QUIET[QN * 4 + 2] = (r.right - L) / 2; QUIET[QN * 4 + 3] = r.height / 2;
+        QN++;
+      }
+    }
     function bands() {
       var vh = innerHeight || 1, vis = [];
+      QN = 0;
       for (var i = 0; i < CHSECS.length; i++) {
         var r = CHSECS[i].getBoundingClientRect();
-        if (r.bottom > 0 && r.top < vh) vis.push({ i: i, top: r.top / vh, h: r.height / vh });
-        // continuous section position for the fly-through
-        if (r.top <= vh * 0.5 && r.bottom > vh * 0.5) TRAVEL = (i + (vh * 0.5 - r.top) / Math.max(r.height, 1)) * 10;
+        if (r.bottom > 0 && r.top < vh) { vis.push({ i: i, top: r.top / vh }); quiet(i, vh); }
       }
       if (!vis.length) return;
       var ids = vis.slice(0, 3).map(function (x) {
         var p = PROGMAP[CHSECS[x.i].id];
-        return GATES ? 0 : (p === undefined ? 0 : p);
+        return p === undefined ? 0 : p;
       });
       while (ids.length < 3) ids.push(ids[ids.length - 1]);
       PROG[0] = ids[0]; PROG[1] = ids[1]; PROG[2] = ids[2];
       SEAM[0] = vis[1] ? vis[1].top : 2;
       SEAM[1] = vis[2] ? vis[2].top : 2;
     }
+
+    /* Glyph sheet for the replay log: 64 characters in the terminal face. */
+    var glyphTex = gl.createTexture();
+    function glyphs() {
+      var c = document.createElement('canvas'), x = c.getContext('2d');
+      var cw = 32, ch = 58, set = '0123456789abcdef<>/{}[]();:=+*#%&$_-.,!?|~^@0x1f7e9d3bGETPOSTHOK';
+      c.width = cw * 16; c.height = ch * 4;
+      x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
+      x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = '62px Tube, "Plex Mono", monospace';
+      for (var i = 0; i < 64; i++) x.fillText(set.charAt(i), (i % 16 + 0.5) * cw, (Math.floor(i / 16) + 0.5) * ch);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, glyphTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+    glyphs();
+    if (document.fonts && document.fonts.load) document.fonts.load('62px Tube').then(glyphs, function () {});
 
     /* Burn: draw a heading into an offscreen canvas at the field's own
        resolution and feed it to the persistence pass, so it fades on
@@ -736,9 +865,12 @@ void main(){
       gsap.fromTo(ACQ, { v: 1 }, { v: 0, duration: 1.5, ease: 'expo.out' });
     };
     FIELD.burn = function (el) {
-      if (!el || !MOTION || !W || GATES) return;
+      if (!el || !MOTION || !W) return;
       var vw = innerWidth || 1, vh = innerHeight || 1, sx = W / vw, sy = H / vh;
       var r = el.getBoundingClientRect();
+      // a ghost is what's left once the heading has gone; beside the real one it
+      // would only read as double vision
+      if (r.bottom > vh * 0.06 && r.top < vh) return;
       var y = Math.min(Math.max(r.top, vh * 0.12), vh * 0.6);
       var fs = parseFloat(getComputedStyle(el).fontSize) || 64;
       burnCv.width = W; burnCv.height = H;
@@ -774,8 +906,12 @@ void main(){
     function frame(now) {
       queued = false;
       if (!running) return;
+      // resizing wipes the canvas, so only ever do it right before drawing
+      if (stale) { stale = false; build(); }
 
       var t = (now - t0) / 1000 * (REDUCE ? 0.25 : 1);
+      // trails fade by the clock, not by the frame, so 60, 120 and 144 Hz match
+      var dt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.1); lastNow = now;
       VEL += (VEL_RAW - VEL) * 0.18;          // attack toward target
       VEL_RAW *= 0.90;                        // target bleeds off when not scrolling
       if (VEL < 0.001) VEL = 0;
@@ -788,12 +924,14 @@ void main(){
         gl.uniform2f(U.sceneRes, W, H);
         gl.uniform1f(U.sceneT, t);
         gl.uniform1f(U.sceneVel, VEL);
-        gl.uniform1f(U.sceneFx, FX);
         gl.uniform1f(U.sceneDen, MODE.dense);
         gl.uniform1f(U.sceneSwp, MODE.sweep);
         gl.uniform1f(U.sceneHor, MODE.horiz);
         var segN = projectWire(t);
         gl.uniform4fv(U.sceneSeg, SEG);
+        gl.uniform1fv(U.sceneSZ, SEGZ);
+        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, glyphTex);
+        gl.uniform1i(U.sceneGl, 3);
         gl.uniform1f(U.sceneSgN, segN);
         // the solid belongs to the hero. Past it, it dims to an ambient glow on
         // wide screens so it never sits on content, and leaves entirely on phones.
@@ -803,8 +941,6 @@ void main(){
         gl.uniform1fv(U.sceneProg, PROG);
         gl.uniform2f(U.sceneSeam, SEAM[0], SEAM[1]);
         gl.uniform1f(U.sceneScp, FIELD.scope);
-        gl.uniform1f(U.sceneGate, GATES ? 1 : 0);
-        gl.uniform1f(U.sceneTrav, TRAVEL);
       });
 
       var prev = acc[cur], next = acc[1 - cur]; cur = 1 - cur;
@@ -814,21 +950,42 @@ void main(){
         gl.uniform1i(U.persS, 0);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, prev.t);
         gl.uniform1i(U.persP, 1);
-        gl.uniform1f(U.persD, 0.955);
+        gl.uniform1f(U.persD, Math.pow(0.955, dt * 60));
+        gl.uniform1f(U.persF, FLOOR * dt * 60);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, burnTex);
         gl.uniform1i(U.persB, 2);
         gl.uniform1f(U.persBA, BURN.amt);
       });
 
+      // light spill: quarter size, then sixteenth
+      function blur(src, dst, dx, dy, knee) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f); gl.viewport(0, 0, dst.w, dst.h);
+        draw(pBlur, function () {
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t);
+          gl.uniform1i(U.blurTex, 0);
+          gl.uniform2f(U.blurDir, dx / dst.w, dy / dst.h);
+          gl.uniform1f(U.blurKnee, knee);
+        });
+      }
+      blur(next, glow[1], 1, 0, 0.35); blur(glow[1], glow[0], 0, 1, 0);
+      blur(glow[0], glow[3], 1.2, 0, 0); blur(glow[3], glow[2], 0, 1.2, 0);
+      gl.viewport(0, 0, W, H);
+
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       draw(pPres, function () {
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, glow[0].t);
+        gl.uniform1i(U.presB1, 1);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, glow[2].t);
+        gl.uniform1i(U.presB2, 2);
+        gl.uniform1f(U.presCss, W / (innerWidth || 1));
+        gl.uniform4fv(U.presQ, QUIET);
+        gl.uniform1f(U.presQN, QN);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, next.t);
         gl.uniform1i(U.presTex, 0);
         gl.uniform2f(U.presRes, W, H);
         gl.uniform1f(U.presT, t);
         gl.uniform3fv(U.presTint, TINT);
         gl.uniform1f(U.presVel, VEL);
-        gl.uniform1f(U.presFx, FX);
         gl.uniform1f(U.presDeg, DEG.v);
         gl.uniform1f(U.presAcq, ACQ.v);
       });
@@ -842,20 +999,19 @@ void main(){
     // shader is live now; make sure the active theme's tint is in effect
     if (window.__reapplyTheme) window.__reapplyTheme();
 
-    /* Simple, honest frame-budget watchdog: sample real intervals for
-       two seconds after load and drop the render scale once if needed. */
-    var probeStart = performance.now(), probeFrames = 0, probeDone = false;
-    (function probe() {
-      if (probeDone) return;
-      probeFrames++;
-      var elapsed = performance.now() - probeStart;
-      if (elapsed > 2000) {
-        probeDone = true;
-        var fps = probeFrames / (elapsed / 1000);
-        if (fps < 45 && scale > MIN) { scale = Math.max(MIN, scale * 0.7); build(); }
-        return;
+    /* Frame-budget governor: measure real intervals in one-second windows
+       and step the resolution down while the device can't keep up. */
+    var gStart = performance.now(), gFrames = 0, gSteps = 0;
+    (function govern() {
+      gFrames++;
+      var el = performance.now() - gStart;
+      if (el > 1500) {
+        var fps = gFrames / (el / 1000);
+        if (el < 4000 && fps < 48 && scale > MIN) { scale = Math.max(MIN, scale * 0.8); stale = true; }
+        gStart = performance.now(); gFrames = 0;
+        if (++gSteps > 8) return;                  // settled: stop measuring
       }
-      requestAnimationFrame(probe);
+      requestAnimationFrame(govern);
     })();
   })();
 

@@ -1876,3 +1876,42 @@ h1, h2, h3{ text-wrap:balance; }
   #hero #typed{ order:5; }
   #hero #scrollcue{ order:6; }
 }
+
+
+/* ==========================================================
+   NEW TUBE
+   The field now renders its own soft light, so the glass on
+   top only has one job: a single, fine set of scanlines that
+   lets small text stay crisp.
+   ========================================================== */
+.glass.grille{
+  background:repeating-linear-gradient(to bottom,
+    rgba(0,0,0,0) 0, rgba(0,0,0,0) 1.5px, rgba(0,0,0,.42) 2.5px, rgba(0,0,0,0) 3px);
+  opacity:.5;
+}
+@media (pointer:coarse){ .glass.grille{ opacity:.34; } }
+.glass.hum{
+  background:linear-gradient(to bottom, transparent 0%,
+    color-mix(in srgb, var(--phosphor-deep, var(--phosphor)) 4.5%, transparent) 48%, transparent 100%);
+}
+
+/* the hero holds still while its terminal types: room for every line is
+   reserved up front, and on phones it is a four-line window that scrolls */
+#typed{ min-height:calc(var(--cell) * 7); }
+@media (max-width:719.98px){
+  #hero #typed{
+    height:calc(var(--cell) * 4); min-height:0; overflow:hidden;
+    display:flex; flex-direction:column; justify-content:flex-end;
+    -webkit-mask-image:linear-gradient(to bottom, transparent, #000 1.6rem);
+    mask-image:linear-gradient(to bottom, transparent, #000 1.6rem);
+  }
+  #hero #typed > *{ flex:none; }
+  .rc-head{ font-size:10px; letter-spacing:.08em; }
+}
+/* raised surfaces take the tube's colour in every theme, not only amber */
+.sk-panel{
+  background:linear-gradient(to bottom,
+    color-mix(in srgb, var(--phosphor) 10%, rgba(4,4,4,.94)) 0%,
+    color-mix(in srgb, var(--phosphor) 3%, rgba(4,4,4,.94)) 42%,
+    rgba(3,3,3,.95) 100%);
+}
