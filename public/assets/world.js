@@ -717,6 +717,14 @@ o = vec4(max(col, 0.0), 1.0);
   if (window.ResizeObserver) new ResizeObserver(function () { KEYS = null; }).observe(document.getElementById('tube'));
   if (!COARSE && MOTION) addEventListener('pointermove', function (e) { MX = e.clientX / innerWidth * 2 - 1; MY = e.clientY / innerHeight * 2 - 1; }, { passive: true });
 
+  /* what the beam is doing where the camera stands, for anything that wants to
+     follow it: n is the line's own noise, 1 jagged to 0 clean */
+  FIELD.signal = function () {
+    if (!CAM || !ready) return null;
+    var p = Math.max(0, -CAM.z / LEN), n = Math.min(NOISE.length - 1, Math.floor(p)), u = Math.min(1, p - n), q = NOISE[n];
+    return { n: Math.pow((q[0] + (q[1] - q[0]) * u) / NOISE[0][0], 0.6), v: Math.min(1, VEL), room: n, reach: REACH, gates: CHAPN };
+  };
+
   // pointing at an entry or a skill group lights its counterpart in the room
   var HI = { g: -9, a: 0, on: 0 };
   FIELD.look = function (g) { if (g === null || g < 0) HI.on = 0; else { HI.g = g; HI.on = 1; } };

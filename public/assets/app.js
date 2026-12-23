@@ -78,6 +78,7 @@
      ======================================================== */
   if (window.PHWorld) window.PHWorld({ FIELD: FIELD, gsap: gsap, ST: ST, G_OK: G_OK, MOTION: MOTION,
                                        REDUCE: REDUCE, COARSE: COARSE, DATA: window.PHOSPHOR || {} });
+  if (window.PHSound) window.PHSound({ FIELD: FIELD });
 
 
   /* ========================================================
