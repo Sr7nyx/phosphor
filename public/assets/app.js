@@ -137,59 +137,36 @@
     return '';
   }
   function statusTag(f) { return '<span class="f-status" data-st="' + f.status.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '">' + f.status + '</span>'; }
-  // pointing at an entry lights its tower
-  function lights(el, i) {
-    el.addEventListener('pointerenter', function () { FIELD.look(i); });
-    el.addEventListener('pointerleave', function () { FIELD.look(null); });
-    el.addEventListener('focusin', function () { FIELD.look(i); });
-    el.addEventListener('focusout', function () { FIELD.look(null); });
-  }
+  /* The room and the page are always at the same place. The world says which
+     entry the camera is standing at (stop) and which part of it is lit
+     (pick); the page marks the same one. */
+  var ROOMS = {};                                  // room number -> { stop(i), pick(i, k) }
+  FIELD.onstop = function (room, i) {
+    for (var r in ROOMS) { if (ROOMS[r].stop) ROOMS[r].stop(+r === room ? i : -1); if (+r !== room && ROOMS[r].pick) ROOMS[r].pick(-1, -1); }
+  };
+  FIELD.onpick = function (room, i, k) { if (ROOMS[room] && ROOMS[room].pick) ROOMS[room].pick(i, k); };
 
   (function buildFindings() {
-    var list = document.getElementById('findings'), feats = document.getElementById('feats');
-    if (!list) return;
-    FINDINGS.forEach(function (f, i) {
-      if (feats && DATA.cases && DATA.cases[f.id]) {
-        var parts = f.body.split('<br><br>'), el = document.createElement('article');
-        el.className = 'feat';
-        el.innerHTML =
-          '<div class="ft-k"><span class="sev" data-s="' + f.s + '" aria-label="severity ' + f.s + ' of 4">' + BLOCK[f.s - 1].repeat(3) + '</span><span>' + f.id + '</span>' + statusTag(f) + '</div>' +
-          '<h3 class="ft-t">' + f.title + '</h3>' +
-          '<p class="ft-p">' + parts[0] + '</p>' +
-          exhibit(f) +
-          (f.lead ? '<div class="f-lead">' + f.lead + '</div>' : '') +
-          linkRow(f.links, f.id) +
-          (parts.length > 1 ? '<details class="ft-m"><summary>more on how it works</summary><div>' + parts.slice(1).join('<br><br>') + '</div>' +
-            '<div class="f-meta">' + f.meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div></details>' : '');
-        lights(el, i); feats.appendChild(el);
-        return;
-      }
-      var li = document.createElement('li');
-      li.innerHTML =
-        '<div class="f-row" tabindex="0" role="button" aria-expanded="false" aria-controls="b' + i + '">' +
-          '<div class="sev" data-s="' + f.s + '" aria-label="severity ' + f.s + ' of 4">' + BLOCK[f.s - 1].repeat(3) + '</div>' +
-          '<div class="f-id">' + f.id + '</div>' +
-          '<div class="f-title">' + f.title + '</div>' +
-          '<div class="f-status" data-st="' + f.status.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '">' + f.status + '</div>' +
-        '</div>' +
-        '<div class="f-body" id="b' + i + '">' +
-          (f.lead ? '<div class="f-lead">' + f.lead + '</div>' : '') +
-          '<div>' + f.body + '</div>' +
-          '<div class="f-meta">' + f.meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div>' +
-          linkRow(f.links, f.id) +
-        '</div>';
-      var row = li.querySelector('.f-row'), body = li.querySelector('.f-body');
-      function toggle() {
-        var open = body.classList.toggle('open');
-        row.setAttribute('aria-expanded', String(open));
-        if (G_OK) ST.refresh();
-      }
-      row.addEventListener('click', toggle);
-      row.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
-      });
-      lights(li, i); list.appendChild(li);
+    var feats = document.getElementById('feats'); if (!feats) return;
+    var els = FINDINGS.map(function (f, i) {
+      var parts = f.body.split('<br><br>'), full = DATA.cases && DATA.cases[f.id], el = document.createElement('article');
+      // a big entry leads with its exhibit; a short one says its piece and shows its trail
+      var shown = full || parts.length > 2 ? parts.slice(0, 1) : parts, rest = parts.slice(shown.length);
+      var meta = '<div class="f-meta">' + f.meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div>';
+      el.className = 'feat' + (full ? '' : ' brief'); el.id = f.id; el.dataset.stop = i;
+      el.innerHTML =
+        '<div class="ft-k"><span class="sev" data-s="' + f.s + '" aria-label="severity ' + f.s + ' of 4">' + BLOCK[f.s - 1].repeat(3) + '</span><span>' + f.id + '</span>' + statusTag(f) +
+          '<span class="ft-n">' + (i + 1) + ' / ' + FINDINGS.length + '</span></div>' +
+        '<h3 class="ft-t">' + f.title + '</h3>' +
+        shown.map(function (p) { return '<p class="ft-p">' + p + '</p>'; }).join('') +
+        (full ? exhibit(f) : '') +
+        (f.trail ? '<ol class="ft-trail">' + f.trail.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>' : '') +
+        (f.lead ? '<div class="f-lead">' + f.lead + '</div>' : '') +
+        linkRow(f.links, f.id) +
+        (rest.length ? '<details class="ft-m"><summary>more on how it works</summary><div>' + rest.join('<br><br>') + '</div>' + meta + '</details>' : meta);
+      feats.appendChild(el); return el;
     });
+    ROOMS[1] = { stop: function (i) { els.forEach(function (e, n) { e.classList.toggle('at', n === i); }); } };
     if (G_OK) [].forEach.call(document.querySelectorAll('.ft-m'), function (d) { d.addEventListener('toggle', function () { ST.refresh(); }); });
   })();
 
@@ -200,14 +177,24 @@
     var groups = DATA.skills || [];
     if (!host) return;
     if (!groups.length) { if (sect) sect.style.display = 'none'; return; }
-    host.innerHTML = groups.map(function (grp) {
-      return '<div class="sk-row">' +
-        '<div class="sk-g">' + grp.g + '</div>' +
-        '<div class="sk-items">' +
-          grp.items.map(function (it) { return '<span>' + it + '</span>'; }).join('') +
-        '</div></div>';
-    }).join('');
-    [].forEach.call(host.children, function (el, i) { lights(el, i); });
+    host.innerHTML = '<div class="sk-hold">' + groups.map(function (grp, i) {
+      return '<div class="sk-row" data-stop="' + i + '">' +
+        '<h3 class="sk-g"><button type="button">' + grp.g + '</button></h3>' +
+        '<ul class="sk-items">' + grp.items.map(function (it) { return '<li>' + it + '</li>'; }).join('') + '</ul></div>';
+    }).join('') + '</div>';
+    host.style.setProperty('--n', groups.length);
+    var rows = [].slice.call(host.querySelectorAll('.sk-row'));
+    rows.forEach(function (row, i) {
+      row.querySelector('button').addEventListener('click', function () { FIELD.go && FIELD.go(2, i); });
+      [].forEach.call(row.querySelectorAll('li'), function (li, k) {
+        li.addEventListener('pointerenter', function () { FIELD.hold && FIELD.hold(2, i, k); });
+        li.addEventListener('pointerleave', function () { FIELD.hold && FIELD.hold(null); });
+      });
+    });
+    ROOMS[2] = {
+      stop: function (i) { rows.forEach(function (r, n) { r.classList.toggle('at', n === i); }); },
+      pick: function (i, k) { rows.forEach(function (r, n) { [].forEach.call(r.querySelectorAll('li'), function (li, m) { li.classList.toggle('lit', n === i && m === k); }); }); }
+    };
   })();
 
   (function buildTrace() {
@@ -520,6 +507,7 @@
     var CMDS = {
       help: function () {
         say('available: <span class="hot">' + Object.keys(CMDS).sort().join('  ') + '</span>');
+        say('and: <span class="hot">go</span> story  <span class="hot">theme</span> green  <span class="hot">open</span> aevp');
       },
       findings: function () {
         FINDINGS.forEach(function (f) {
@@ -548,6 +536,23 @@
       clear: function () { log.innerHTML = ''; }
     };
 
+    // the console can fly the room
+    var PLACES = { findings: 'findings-sec', capabilities: 'skills-sec', story: 'trace-sec', recon: 'recon-sec', replay: 'replay-sec', contact: 'contact-sec', top: 'hero' };
+    var WITH = {
+      go: function (a) {
+        if (!PLACES[a]) { say('go where? <span class="hot">' + Object.keys(PLACES).join('  ') + '</span>'); return; }
+        say('flying to ' + a + '.'); FIELD.degauss();
+        setTimeout(function () { document.getElementById(PLACES[a]).scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' }); }, 260);
+      },
+      theme: function (a) {
+        var b = document.querySelector('#theme button[data-id="' + a.replace(/[^a-z]/g, '') + '"]');
+        if (b) { b.click(); say('phosphor: ' + a + '.'); } else say('theme <span class="hot">amber  green  ice</span>');
+      },
+      open: function (a) {
+        var id = { 'vapt.console': 'REG-001', vapt: 'REG-001', aevp: 'REG-002', 'reg-001': 'REG-001', 'reg-002': 'REG-002' }[a], b = id && document.querySelector('#feats [data-case="' + id + '"]');
+        if (b) { say('opening ' + id + '.'); b.click(); } else say('open <span class="hot">vapt.console  aevp</span>');
+      }
+    };
     // project-specific commands live in content.js, not here
     var EXTRA = DATA.commands || {};
     Object.keys(EXTRA).forEach(function (k) {
@@ -556,18 +561,29 @@
 
     say('console ready. type <span class="hot">help</span> for commands.');
 
+    var tries = document.getElementById('cn-try');
+    if (tries) ['help', 'whoami', 'findings', 'scan', 'go story', 'theme green'].forEach(function (c) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = c;
+      b.addEventListener('click', function () { exec(c); }); tries.appendChild(b);
+    });
+    cmd.addEventListener('input', function () { FIELD.hit && FIELD.hit(0.35); });
     cmd.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
       var raw = cmd.value.trim().toLowerCase();
       cmd.value = '';
-      if (!raw) return;
+      if (raw) exec(raw);
+    });
+    function exec(raw) {
+      FIELD.hit && FIELD.hit(1);
       var safe = raw.replace(/[&<>"']/g, function (c) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
       });
       say('&gt; ' + safe, 'echo');
-      if (Object.prototype.hasOwnProperty.call(CMDS, raw)) CMDS[raw]();
+      var sp = raw.split(/\s+/), own = Object.prototype.hasOwnProperty;
+      if (own.call(CMDS, raw)) CMDS[raw]();
+      else if (own.call(WITH, sp[0])) WITH[sp[0]](sp.slice(1).join(' '));
       else say(safe + ': not found. try <span class="hot">help</span>.');
-    });
+    }
   })();
 
 
@@ -982,19 +998,8 @@
     function openHash() {
       var h = (location.hash || '').replace('#', '');
       if (!/^REG-\d+$/i.test(h)) return;
-      var rows = document.querySelectorAll('#findings .f-row');
-      [].forEach.call(rows, function (row) {
-        var idEl = row.querySelector('.f-id');
-        if (!idEl || idEl.textContent.trim().toUpperCase() !== h.toUpperCase()) return;
-        var body = document.getElementById(row.getAttribute('aria-controls'));
-        if (body && !body.classList.contains('open')) {
-          body.classList.add('open');
-          row.setAttribute('aria-expanded', 'true');
-        }
-        setTimeout(function () {
-          row.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'center' });
-        }, 60);
-      });
+      var el = document.getElementById(h.toUpperCase());
+      if (el) setTimeout(function () { el.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' }); }, 60);
     }
     addEventListener('hashchange', openHash);
     openHash();
@@ -1227,12 +1232,20 @@
     ];
 
     list.innerHTML = ROWS.map(function (r) {
-      return '<li class="rc-row">' +
-               '<span class="rc-k">' + r[0] + '</span>' +
-               '<span class="rc-v">' + String(r[1]) + '</span>' +
-               '<span class="rc-s">no</span>' +
-             '</li>';
+      return '<li class="rc-row"><span class="rc-k">' + r[0] + '</span><span class="rc-v">' + String(r[1]) + '</span></li>';
     }).join('');
+
+    var cells = [].slice.call(list.children), gone = 0;
+    // the sweep crosses a contact in the room and its reading lights here
+    ROOMS[4] = { pick: function (i, k) {
+      cells.forEach(function (c, n) { c.classList.toggle('lit', n === k); if (n === k && !c.classList.contains('seen')) { c.classList.add('seen'); gone++; } });
+      if (gone === cells.length) list.classList.add('swept');
+    } };
+    cells.forEach(function (c, k) {
+      c.addEventListener('pointerenter', function () { FIELD.hold && FIELD.hold(4, 0, k); });
+      c.addEventListener('pointerleave', function () { FIELD.hold && FIELD.hold(null); });
+    });
+    FIELD.names = FIELD.names || {}; FIELD.names[4] = ROWS.map(function (r) { return r[0]; });
 
     /* self-audit: measure this page's own footprint, live */
     function audit() {
@@ -1260,6 +1273,16 @@
     }
     if (document.readyState === 'complete') audit();
     else addEventListener('load', function () { setTimeout(audit, 300); });
+  })();
+
+  (function contact() {
+    var links = [].slice.call(document.querySelectorAll('.links.tx a')); if (!links.length) return;
+    links.forEach(function (a, k) {
+      function on() { FIELD.hold && FIELD.hold(6, 0, k); } function off() { FIELD.hold && FIELD.hold(null); }
+      a.addEventListener('pointerenter', on); a.addEventListener('pointerleave', off); a.addEventListener('focus', on); a.addEventListener('blur', off);
+    });
+    ROOMS[6] = { pick: function (i, k) { links.forEach(function (a, n) { a.classList.toggle('lit', n === k); }); } };
+    FIELD.names = FIELD.names || {}; FIELD.names[6] = links.map(function (a) { return a.querySelector('.tx-l').textContent; });
   })();
 
   /* ========================================================

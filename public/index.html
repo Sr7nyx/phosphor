@@ -21,7 +21,7 @@
 <link rel="preload" href="/assets/fonts/IBMPlexMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/VT323-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/IBMPlexSans-Light.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/styles.css?v=48e4ce4f">
+<link rel="stylesheet" href="/assets/styles.css?v=97ac4a80">
 </head>
 <body>
 <a class="skiplink" href="#findings-sec">skip to content</a>
@@ -63,14 +63,6 @@
     <h2 class="scr-title">findings register</h2>
     <p class="tagline lede">Everything I have built or tested, filed the way I would file a finding. The first two open into full case studies.</p>
     <div id="feats"></div>
-    <h3 class="f-rest">the rest of the register</h3>
-    <div class="f-head">
-      <div>SEV</div>
-      <div class="h-id">ID</div>
-      <div>TITLE</div>
-      <div class="ta-r">STATUS</div>
-    </div>
-    <ul class="findings" id="findings"></ul>
     <noscript>
       <p class="tagline">This register is rendered with JavaScript. With it disabled, reach me
       through the contact links below.</p>
@@ -100,9 +92,6 @@
     This one read it in your browser, showed you, and <em>stored none of it</em> &mdash;
     nothing left this page.</p>
     <div id="recon">
-      <div class="rc-head">
-        <span>ATTRIBUTE</span><span>VALUE</span><span>STORED</span>
-      </div>
       <ul id="rc-list"></ul>
       <div class="rc-foot" id="rc-foot"></div>
     </div>
@@ -142,6 +131,7 @@
                autocorrect="off" spellcheck="false"
                aria-label="Console command" placeholder="type help">
       </div>
+      <div class="cn-try" id="cn-try" role="group" aria-label="Try a command"></div>
     </div>
   </section>
 
@@ -160,6 +150,8 @@
   </section>
 
 </div>
+
+<div id="tag" aria-hidden="true"><i></i><b></b><span></span></div>
 
 <div id="shutter" aria-hidden="true">
   <i class="sh-top"></i><i class="sh-bot"></i><i class="sh-noise"></i><i class="sh-line"></i>
@@ -197,11 +189,11 @@
 <div id="boot" role="status" aria-live="polite"></div>
 <button id="skip" type="button">skip boot</button>
 
-<script src="/assets/content.js?v=4a7c74be" defer></script>
+<script src="/assets/content.js?v=2d7aa4fe" defer></script>
 <script src="/assets/vendor/gsap.min.js?v=3d1bea37" defer></script>
 <script src="/assets/vendor/ScrollTrigger.min.js?v=b5bb3606" defer></script>
-<script src="/assets/world.js?v=59e0eeb0" defer></script>
-<script src="/assets/sound.js?v=088695f8" defer></script>
-<script src="/assets/app.js?v=0ed9cd3e" defer></script>
+<script src="/assets/world.js?v=35d70be4" defer></script>
+<script src="/assets/sound.js?v=af38fdf0" defer></script>
+<script src="/assets/app.js?v=b3f2b35a" defer></script>
 </body>
 </html>

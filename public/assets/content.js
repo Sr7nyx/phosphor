@@ -229,26 +229,26 @@ window.PHOSPHOR = {
       meta: ['python', 'mcp', 'docker', 'deterministic oracles', 'wilson ci', 'fisher exact', 'owasp asi'],
       links: [{ l: 'source + writeup', u: 'https://github.com/Sr7nyx/aevp-range' }] },
 
-    { s: 3, id: 'REG-003', title: 'Production testing at AirAsia', status: 'closed',
+    { s: 3, id: 'REG-003', trail: ['raised by a scanner', 'validated by hand', 'rated on impact', 'patched', 'retested'], title: 'Production testing at AirAsia', status: 'closed',
       lead: 'weekly VA + manual testing on production \u00b7 severity by business impact \u00b7 remediation tracked to close',
       body: 'April to August 2026: weekly automated vulnerability assessment and manual web application testing against production assets, driven off active security tickets. I validated what the scanners raised, assigned severity against business impact rather than default scanner ratings, and worked with the IT and application teams through patching, configuration fixes and retest.<br><br>The reporting side was half the job: vulnerability reports, ticket lifecycle, and remediation KPIs that showed whether risk was actually going down.',
       meta: ['burp suite', 'nessus', 'cvss v3.1', 'remediation tracking'],
       links: [] },
 
-    { s: 2, id: 'REG-004', title: 'Access governance and hardening review', status: 'closed',
+    { s: 2, id: 'REG-004', trail: ['privileged access reviewed', 'hardening checked', 'drift found', 'remediation tracked'], title: 'Access governance and hardening review', status: 'closed',
       lead: '6 months FSI compliance \u00b7 privileged-access reviews \u00b7 CIS hardening + config-drift tracking',
       body: 'Six months of information security compliance work at a licensed financial services provider. <b>Privileged access reviews in BeyondTrust</b>, CIS Benchmark and server hardening reviews to find configuration drift, and log, patch and security-metric monitoring feeding risk and remediation tracking.<br><br>The reason it sits in this register: governance work is where you learn why findings do not get fixed. That changes how you write them.',
       meta: ['beyondtrust', 'cis benchmarks', 'pam', 'audit readiness'],
       links: [] },
 
-    { s: 2, id: 'REG-005', title: 'DocuChain', status: 'shipped',
+    { s: 2, id: 'REG-005', trail: ['document', 'stored on ipfs', 'checked by contract', 'verified'], title: 'DocuChain', status: 'shipped',
       lead: 'Ethereum + IPFS \u00b7 smart-contract verification logic \u00b7 MetaMask auth + role-based access',
       body: 'Final year project. A document verification system on Ethereum, using <b>IPFS for storage and smart contracts for the verification logic</b>, with MetaMask authentication and role-based access, tested against Ganache.<br><br>Building the contracts is where the trust boundary of a decentralised app stops being theory \u2014 on-chain logic is public, immutable and adversarially readable by default.',
       meta: ['solidity', 'ethereum', 'ipfs', 'react', 'express'],
       // links: [{ l: 'source', u: 'https://github.com/Sr7nyx/docuchain' }]
       links: [] },
 
-    { s: 1, id: 'REG-006', title: 'Making a machine\u2019s claims checkable', status: 'ongoing',
+    { s: 1, id: 'REG-006', trail: ['a model asserts', 'quote checked against source', 'score recomputed', 'oracle confirms'], title: 'Making a machine\u2019s claims checkable', status: 'ongoing',
       lead: 'the thesis behind both tools \u00b7 a model asserting != proof \u00b7 grounding + oracles close the gap',
       body: 'The thread running through both tools, stated plainly. A model asserting something is not evidence that the thing is true, and most security tooling built on LLMs quietly skips that distinction.<br><br><b>vapt.console</b> answers it by grounding: quoted evidence is checked back against the source text, CVSS is recomputed from the vector rather than trusted, and a disagreement between the model and the arithmetic is surfaced instead of smoothed over. <b>AEVP</b> answers it by construction: an oracle fires on a canary that has no benign path to exist, so the proof does not depend on anyone\u2019s judgement, mine or a model\u2019s.<br><br>The same discipline applies in the other direction. Evidence from a live target is <b>attacker-controlled input</b> \u2014 it will try to steer the model. vapt.console fences untrusted data behind an unguessable random delimiter and reports <b>prompt-injection indicators as analyst-facing intel</b> rather than silently obeying them.',
       meta: ['evidence grounding', 'prompt injection', 'owasp llm top 10', 'owasp asi'],

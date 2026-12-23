@@ -131,9 +131,10 @@
     function poll() {
       var s = signal(), at = ctx.currentTime + 0.01;
       E.set(s.n, s.v, document.documentElement.classList.contains('case-open') ? 1 : 0, at);
+      var room0 = room;
       if (room !== null && s.room !== null && s.room !== room && at - lastCross > 0.4) { E.cross(s.v, s.room < room, at); lastCross = at; }
       // chapters ring going forward, one at a time
-      if (reach !== null && s.reach !== null && s.reach > reach && s.reach < s.gates && s.v < 0.75) E.gate(s.reach, at);
+      if (reach !== null && s.reach !== null && s.room === room0 && s.reach > reach && s.reach < s.gates && s.v < 0.75) E.gate(s.reach, at);
       room = s.room; reach = s.reach;
     }
     function run() { clearInterval(timer); room = reach = null; poll(); timer = setInterval(poll, 50); }
