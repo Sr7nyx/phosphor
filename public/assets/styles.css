@@ -2155,3 +2155,8 @@ section.pane:not(#hero) > .eyebrow.scr-plate{
 #status > *{ white-space:nowrap; flex:none; }
 #status > .spacer{ flex:1 1 0; }
 @media (max-width:959.98px){ #status .st-up{ display:none; } }
+
+/* hero brief: one line about the person, set to be read in a glance */
+#hero .brief{ max-width:none; }
+#hero .brief b{ display:block; font-family:var(--sans); font-weight:300; font-size:clamp(1.65rem, 2.75vw, 2.9rem); line-height:1.16; letter-spacing:-.012em; color:var(--phosphor-hot); max-width:22ch; text-wrap:balance; }
+#hero .brief span{ display:block; margin-top:.8rem; max-width:44ch; text-wrap:pretty; }
