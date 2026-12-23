@@ -16,7 +16,7 @@
            2 capabilities  one cluster per group, one node per skill
            3 story         one gate per chapter
            4 recon         a radar table
-           5 replay        five candidates through four stages
+           5 replay        one strand per entry through four stages, driven by the player
            6 contact       the same terrain, gone calm
    ========================================================== */
 window.PHWorld = function (env) {
@@ -206,42 +206,69 @@ window.PHWorld = function (env) {
     dust(r, 110, LEN, 0.45); rooms.push(r);
   })();
 
-  /* 5 replay: the vapt.console run. Five candidates enter. One drops at the
-     pre-filter, one at triage; three reach the report, two of them bright. */
-  var PX = 1.9, PZ = [-9, -16, -23, -30];
+  /* 5 replay: both recorded runs, one strand per entry through four stages.
+     The player on the page says how far each strand has got and which are
+     struck out (FIELD.replay), so the room is always at the same moment.
+       110 + run*10 + stage  stage names     130 + run*10 + n  strand
+       150 + run*10 + n      the strike where a strand leaves the run */
+  var PX = 1.9, PZ = [-9, -16, -23, -30], SPOT = [[-1.15, 0.72], [-0.45, -0.78], [0.35, 0.82], [0.62, -0.42], [1.25, 0.30], [-1.2, -0.12]];
   (function () {
-    var r = new Room(), names = ((DATA.demos || [])[0] || {}).stages || ['import', 'pre-filter', 'triage', 'report'];
+    var r = new Room(), D = (DATA.demos || []).slice(0, 2);
     PZ.forEach(function (z, n) {
       var w = 1.9, h = 1.35, x = PX;
       [1, 1.07].forEach(function (s, i) { r.path([[x - w * s, -h * s, z], [x + w * s, -h * s, z], [x + w * s, h * s, z], [x - w * s, h * s, z], [x - w * s, -h * s, z]], i ? 0.25 : 1.0, i ? 0.009 : 0.018, 0, n); });
       for (k = 1; k < 10; k++) r.line([x - w + k * w / 5, -h, z], [x - w + k * w / 5, h, z], 0.07, 0.007, 0, n);
       for (k = 1; k < 7; k++) r.line([x - w, -h + k * h / 3.5, z], [x + w, -h + k * h / 3.5, z], 0.07, 0.007, 0, n);
-      r.text(names[n] || '', x - w, h + 0.28, z, 0.24, 1.0, n);
+      D.forEach(function (d, m) { r.text((d.stages || [])[n] || '', x - w, h + 0.28, z, 0.24, 1.0, 110 + m * 10 + n); });
     });
-    var ST5 = [[-1.15, 0.72, 1, 0.7], [-0.45, -0.75, 2, 0.8], [0.35, 0.82, 3, 0.65], [0.55, -0.35, 3, 1.5], [1.2, 0.30, 3, 1.5]];
-    ST5.forEach(function (s, n) {
-      var end = s[2] === 3 ? -34 : PZ[s[2]], pts = [], z;
-      for (z = -4.5; z >= end; z -= 0.25) {
-        var e = Math.min(1, (-4.5 - z) / 4), o = s[2] === 3 ? Math.max(0, Math.min(1, (-30.5 - z) / 3.5)) : 0; e = e * e * (3 - 2 * e); o = o * o * (3 - 2 * o);
-        var kx = (PX + s[0]) * e * (1 - o), ky = s[1] * e * (1 - o);
-        pts.push([kx + Math.sin(z * 0.9 + n * 2) * 0.05 * (1 - o), ky + Math.cos(z * 0.7 + n) * 0.05 * (1 - o), z]);
-      }
-      for (k = 0; k < pts.length - 1; k++) r.line(pts[k], pts[k + 1], s[3], 0.022, -pts[k][2] * 0.9 + n * 1.9, 40);
-      if (s[2] < 3) {                                   // dropped: the strand falls away and is struck out
-        var L = pts[pts.length - 1], d = 0.16;
-        for (k = 0; k < 14; k++) { var u = k / 14, v = (k + 1) / 14; r.line([L[0], L[1] - u * u * 1.6, L[2] - u * 0.9], [L[0], L[1] - v * v * 1.6, L[2] - v * 0.9], 0.6 * (1 - u), 0.018, 0); }
-        r.line([L[0] - d, L[1] - d, L[2] + 0.02], [L[0] + d, L[1] + d, L[2] + 0.02], 1.9, 0.022); r.line([L[0] - d, L[1] + d, L[2] + 0.02], [L[0] + d, L[1] - d, L[2] + 0.02], 1.9, 0.022);
-      }
+    D.forEach(function (d, m) {
+      (d.items || []).slice(0, 6).forEach(function (it, n) {
+        var s = SPOT[n], through = it.out > 2, end = through ? -34 : PZ[it.out], g = 130 + m * 10 + n, x = 150 + m * 10 + n, pts = [], z;
+        for (z = -4.5; z >= end; z -= 0.25) {
+          var e = Math.min(1, (-4.5 - z) / 4), o = through ? Math.max(0, Math.min(1, (-30.5 - z) / 3.5)) : 0; e = e * e * (3 - 2 * e); o = o * o * (3 - 2 * o);
+          pts.push([(PX + s[0]) * e * (1 - o) + Math.sin(z * 0.9 + n * 2) * 0.05 * (1 - o), s[1] * e * (1 - o) + Math.cos(z * 0.7 + n) * 0.05 * (1 - o), z]);
+        }
+        var lit = it.k === 'on' || it.k === 'ask' ? 1.5 : it.k === 'fix' ? 1.0 : 0.75;
+        for (k = 0; k < pts.length - 1; k++) r.line(pts[k], pts[k + 1], lit, 0.024, -pts[k][2] * 0.9 + n * 1.9, g);
+        if (through) return;
+        var L = pts[pts.length - 1], c = 0.27;
+        for (k = 0; k < 14; k++) { var u = k / 14, v = (k + 1) / 14; r.line([L[0], L[1] - u * u * 1.6, L[2] - u * 0.9], [L[0], L[1] - v * v * 1.6, L[2] - v * 0.9], 0.7 * (1 - u), 0.018, 0, x); }
+        r.line([L[0] - c, L[1] - c, L[2] + 0.02], [L[0] + c, L[1] + c, L[2] + 0.02], 2.2, 0.034, 0, x); r.line([L[0] - c, L[1] + c, L[2] + 0.02], [L[0] + c, L[1] - c, L[2] + 0.02], 2.2, 0.034, 0, x);
+      });
     });
     // raw noise thins out stage by stage
-    for (k = 0; k < 620; k++) {
-      var zz = -R() * 33, keep = zz > PZ[0] ? 1 : zz > PZ[1] ? 0.55 : zz > PZ[2] ? 0.22 : 0.05;
+    for (k = 0; k < 420; k++) {
+      var zz = -R() * 33, keep = zz > PZ[0] ? 1 : zz > PZ[1] ? 0.5 : zz > PZ[2] ? 0.18 : 0.04;
       if (R() > keep) continue;
-      r.dot([PX + (R() - 0.5) * 3.7, (R() - 0.5) * 2.6, zz], 0.9, 0.022, R() * 6.28, 41);
+      r.dot([PX + (R() - 0.5) * 3.7, (R() - 0.5) * 2.6, zz], 0.6, 0.020, R() * 6.28, 41);
     }
     for (k = -9; k <= 9; k++) r.line([k * 1.4, -2.3, 0], [k * 1.4, -2.3, -LEN], 0.08, 0.009);
     dust(r, 70, LEN, 0.4); rooms.push(r);
   })();
+  // where the run stands: z is the camera's depth, h how far each strand has got, x whether it is struck out
+  var RUN = { run: 0, stage: 0, pick: -1, z: -3.4, on: 0, hit: 0, judged: 0 }, RH = new Float32Array([9, 9, 9, 9, 9, 9]), RX = new Float32Array(6), RKEY = null, RTW = null;
+  FIELD.replay = function (o) {
+    var from = [], to = [], J = 0;
+    o.fate.forEach(function (f) { if (f.done) J++; });
+    // a verdict lands: the gate and the strand take the hit
+    if (o.run === RUN.run && J > RUN.judged && G_OK && MOTION) { gsap.killTweensOf(RUN, 'hit'); gsap.fromTo(RUN, { hit: 1 }, { hit: 0, duration: 0.9, ease: 'power2.out' }); }
+    RUN.judged = J;
+    RUN.run = o.run; RUN.stage = o.stage; RUN.pick = o.pick; if (o.stage || o.pick >= 0) RUN.on = 1;
+    for (var n = 0; n < 6; n++) {
+      var f = o.fate[n], d = 9;
+      if (f) {
+        // an entry waits at the gate that will judge it; a judged one goes on or stops there
+        d = f.done ? (f.out > 2 ? 34 : -PZ[f.out]) : o.stage >= f.at ? -PZ[f.at] - 0.4 : o.stage === 1 ? -PZ[2] - 2.6 : 9;
+        if (!f.done && f.at === 2 && o.stage === 0) d = 9;
+      }
+      from.push([RH[n], RX[n]]); to.push([d, f && f.done && f.out < 3 ? 1 : 0]);
+    }
+    var z = o.stage === 0 ? -3.4 : PZ[o.stage] + 6.7, z0 = RUN.z, k = { v: 0 };
+    if (RTW) RTW.kill();
+    function put(v) { for (var n = 0; n < 6; n++) { RH[n] = from[n][0] + (to[n][0] - from[n][0]) * v; RX[n] = from[n][1] + (to[n][1] - from[n][1]) * Math.min(1, v * 2.5); } RUN.z = z0 + (z - z0) * v; }
+    if (!G_OK || REDUCE) { put(1); return; }
+    RTW = gsap.to(k, { v: 1, duration: Math.abs(z - z0) > 1 ? 1.5 : 0.9, ease: 'power2.inOut', onUpdate: function () { put(k.v); } });
+  };
 
   /* 6 contact: calm water, one clean line, one point of light */
   var DOTZ = -44;
@@ -332,7 +359,7 @@ window.PHWorld = function (env) {
   var COMMON = `#version 300 es
 precision highp float;
 uniform mat4 uVP; uniform float uOff, uT, uMode, uFog0, uRough; uniform vec2 uRes; uniform float uPx;
-uniform float uHi, uHiA, uReach, uGain;
+uniform float uHi, uHiA, uReach, uGain; uniform float uRH[6], uRX[6]; uniform vec4 uRun;
 float h2(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }
 float vn(vec2 x){ vec2 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
@@ -355,10 +382,23 @@ float light(float i, float grp, float ph, vec3 p){
   if(grp > -0.5 && grp < 19.5){
     float on = step(abs(grp - uHi), 0.5);
     i *= mix(1.0, mix(0.35, 1.9, on), uHiA);
+    if(uMode > 4.5 && uMode < 5.5) i *= abs(grp - uRun.y) < 0.5 ? 1.3 + 2.2 * uRun.w : 0.5;
     if(uMode > 2.5 && uMode < 3.5) i *= mix(0.30, 1.0, step(grp, uReach)) * (1.0 + 1.2 * step(abs(grp - uReach), 0.5));
     if(ph > 0.0) i *= 0.75 + 0.35 * sin(uT * 1.3 + ph * 4.0);
   } else if(grp < 20.5 && grp > 19.5){ float d = mod(uT * 0.9 - ph, 6.28319); i *= 0.05 + 1.5 * exp(-d * 0.75); }
-  else if(grp > 39.5 && grp < 40.5){ float u = fract(ph * 0.08 - uT * 0.42); i *= 0.42 + 1.9 * pow(u, 9.0); }
+  else if(grp > 109.5){                                    // the replay room
+    float g = floor(grp + 0.5) - 110.0, kind = floor(g / 20.0), run = floor(mod(g, 20.0) / 10.0); int n = int(mod(g, 10.0));
+    if(abs(run - uRun.x) > 0.5) return 0.0;
+    if(kind < 0.5) i *= abs(float(n) - uRun.y) < 0.5 ? 1.7 : 0.45;
+    else if(kind < 1.5){
+      if(uRes.x < uRes.y) i *= 0.38;                         // on phones the strands run behind the text
+      float d = uRH[n] + (p.z - uOff), me = abs(float(n) - uRun.z) < 0.5 ? 1.0 : 0.0, any = step(-0.5, uRun.z);
+      i *= smoothstep(-4.6, -9.0, p.z - uOff);
+      if(d < 0.0) return i * 0.05 * uGain;
+      i *= mix(1.0, mix(0.34, 1.9, me), any) * (1.0 - 0.55 * uRX[n]);
+      i *= 0.55 + 1.6 * pow(fract(ph * 0.08 - uT * 0.42), 9.0) + (4.5 + 5.0 * me * uRun.w) * exp(-d * d * 5.0) * (1.0 - uRX[n]);
+    } else i *= uRX[n] * (abs(float(n) - uRun.z) < 0.5 ? 1.8 + 2.0 * uRun.w : 0.8);
+  }
   else if(grp > 49.5 && grp < 50.5) i *= 0.9 + 0.1 * sin(uT * 1.4);
   else if(grp > 51.5 && grp < 52.5) i *= 0.5 + 0.5 * sin(uT * 2.2 + ph * 2.1);
   else if(ph > 0.0 && grp < 0.0) i *= 0.8 + 0.3 * sin(uT * 0.8 + ph * 3.0);
@@ -695,6 +735,11 @@ o = vec4(max(col, 0.0), 1.0);
         var cy = c.getBoundingClientRect().top + y0;
         key(cy - vh * 0.62, 3, { z: GATE0 - k * GATED + 6.6, x: 0.15, y: 0.35, sx: 0.60, roll: k % 2 ? 0.03 : -0.03 });
       });
+      if (n === 5) {
+        var rp = document.getElementById('replay').getBoundingClientRect(), a0 = T + vh * 0.12, b0 = Math.max(a0 + 2, rp.top + y0 - vh * 0.62), b1 = Math.max(b0 + 2, rp.bottom + y0 - vh * 0.55);
+        key(b0, 5, { z: -3.4, x: 1.75, y: 0.10, sx: 0.60 }); key(b1, 5, { z: -3.4, x: 1.75, y: 0.10, sx: 0.60 });
+        RKEY = [a0 + (b0 - a0) * 0.3, b0];
+      }
       key(n === NR - 1 ? max : E - vh * 1.06, n, IN[n][1]);
     }
     K.sort(function (p, q) { return p.y - q.y; });
@@ -705,6 +750,7 @@ o = vec4(max(col, 0.0), 1.0);
     var K = KEYS, n = 0, o = {}; while (n < K.length - 2 && y > K[n + 1].y) n++;
     var a = K[n], b = K[n + 1], u = Math.max(0, Math.min(1, (y - a.y) / Math.max(1, b.y - a.y))), s = u * u * (3 - 2 * u);
     o.z = a.z + (b.z - a.z) * u; FK.forEach(function (k) { o[k] = a[k] + (b[k] - a[k]) * s; });
+    if (RKEY && RUN.on && y > RKEY[0]) o.z += (Math.min(o.z, RUN.z - 5 * LEN) - o.z) * ss(RKEY[0], RKEY[1], y);
     return o;
   }
 
@@ -813,6 +859,7 @@ o = vec4(max(col, 0.0), 1.0);
     gl.useProgram(p.p); var u = p.u;
     gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform1f(u.uOff, ENV.off); gl.uniform1f(u.uT, t); gl.uniform1f(u.uMode, ENV.mode); gl.uniform1f(u.uFog0, ENV.fog0);
     gl.uniform1f(u.uRough, ENV.rough); gl.uniform2f(u.uRes, W, H); gl.uniform1f(u.uPx, FPX); gl.uniform1f(u.uHi, HI.g); gl.uniform1f(u.uHiA, HI.a); gl.uniform1f(u.uReach, REACH); gl.uniform1f(u.uGain, ENV.gain);
+    if (u.uRH) { gl.uniform1fv(u.uRH, RH); gl.uniform1fv(u.uRX, RX); } if (u.uRun) gl.uniform4f(u.uRun, RUN.run, RUN.stage, RUN.pick, RUN.hit);
     return u;
   }
   var REACH = -1;
@@ -829,7 +876,7 @@ o = vec4(max(col, 0.0), 1.0);
       ENV.mode = 1; gl.uniform1f(use(P.face).uShade, 0.0); gl.bindVertexArray(B.tf); gl.drawElements(gl.TRIANGLES, B.tn, gl.UNSIGNED_INT, 0);
       faces(false); var kg = ENV.gain; ENV.gain = kg * (n ? 0.8 : 1.0); lines(B.tl); ENV.gain = kg; faces(true);
     }
-    ENV.mode = n === 3 ? 3 : 0;
+    ENV.mode = n === 3 ? 3 : n === 5 ? 5 : 0;
     if (b.fn) { gl.uniform1f(use(P.face).uShade, 0.0); gl.bindVertexArray(b.f); gl.drawArrays(gl.TRIANGLES, 0, b.fn); }
     faces(false);
     lines(b.l);

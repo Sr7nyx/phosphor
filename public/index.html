@@ -111,20 +111,23 @@
   <section class="pane" id="replay-sec">
     <div class="eyebrow scr-plate" aria-hidden="true"><span class="scr-ch">ch <b>05</b></span><span class="sig" aria-hidden="true"></span><span class="scr-key">key 5</span></div>
     <h2 class="scr-title">replay</h2>
-    <p class="tagline lede">Recorded runs of both tools, played back line by line.</p>
+    <p class="tagline lede">Recorded runs of both tools. Watch one through, or stop on any entry.</p>
     <div id="rp-tabs" class="rp-tabs" role="tablist" aria-label="Choose a demo"></div>
     <h3 id="rp-title" class="rp-title"></h3>
     <p id="rp-blurb" class="tagline"></p>
 
     <div id="replay">
-      <div class="rp-bar" id="rp-bar" aria-hidden="true"></div>
-      <div id="rp-log" role="log" aria-live="polite"></div>
-      <ul id="rp-out" class="rp-out"></ul>
-      <div id="rp-sum" class="rp-sum"></div>
-      <div class="rp-act">
-        <button id="rp-run" type="button">run</button>
+      <ol class="rv-rail" id="rv-rail" aria-hidden="true"></ol>
+      <p class="rv-cmd" id="rv-cmd"></p>
+      <div class="rv-stage" id="rv-stage"></div>
+      <div class="rv-queue" id="rv-queue" role="group" aria-label="Pick one to inspect"></div>
+      <div class="rv-ctl">
+        <button id="rp-run" type="button">play</button>
+        <input id="rv-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position in the run">
         <a class="rp-link" id="rp-link" href="#" target="_blank" rel="noopener noreferrer"></a>
       </div>
+      <p class="rv-say" id="rv-say" role="status"></p>
+      <details class="rv-raw"><summary>the full log</summary><div id="rp-log"></div></details>
     </div>
   </section>
 

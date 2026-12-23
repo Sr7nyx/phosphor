@@ -578,120 +578,142 @@
         at two or more. Adding a demo needs no change here.
      ======================================================== */
   (function player() {
-    var wrap  = document.getElementById('replay');
-    var tabs  = document.getElementById('rp-tabs');
-    var head  = document.getElementById('rp-title');
-    var blurb = document.getElementById('rp-blurb');
-    var bar   = document.getElementById('rp-bar');
-    var log   = document.getElementById('rp-log');
-    var out   = document.getElementById('rp-out');
-    var sum   = document.getElementById('rp-sum');
-    var btn   = document.getElementById('rp-run');
-    var link  = document.getElementById('rp-link');
-    var sect  = document.getElementById('replay-sec');
+    function $(id) { return document.getElementById(id); }
+    var wrap = $('replay'), tabs = $('rp-tabs'), head = $('rp-title'), blurb = $('rp-blurb'), rail = $('rv-rail'), cmd = $('rv-cmd'),
+        stage = $('rv-stage'), queue = $('rv-queue'), btn = $('rp-run'), seek = $('rv-seek'), link = $('rp-link'), say = $('rv-say'), log = $('rp-log'), sect = $('replay-sec');
     if (!wrap || !DEMOS.length) { if (sect) sect.style.display = 'none'; return; }
 
-    var tl = null, stageEls = [], active = -1;
+    /* A run is a list of moments, each a complete picture: which stage is
+       live, which card is up, how many of its lines show, who has been judged.
+       Playing, pausing, scrubbing and clicking an entry all just pick a moment. */
+    var active = -1, demo, beats = [], total = 1, clock = { t: 0 }, tw = null, now = -1, cards = [], started = false, away = false;
 
-    // one timeline per run: every log line, stage and verdict is placed on it,
-    // so a restart or a tab switch kills the whole sequence in one call
-    function stop() { if (tl) { tl.kill(); tl = null; } }
-
-    function clearBoard() {
-      stop();
-      log.innerHTML = ''; out.innerHTML = ''; sum.innerHTML = '';
-      stageEls.forEach(function (el) { el.className = 'rp-stage'; });
+    function plan(d) {
+      var at = 0, b = [], judged = [], cur = { stage: 0, card: 0, lines: 0, verdict: false };
+      var cmds = d.script.filter(function (x) { return x.t === 'cmd'; }).map(function (x) { return x.x; });
+      function push(wait) { b.push({ at: at, stage: cur.stage, card: cur.card, lines: cur.lines, verdict: cur.verdict, judged: judged.slice(), cmd: cmds[cur.stage] || '' }); at += wait; }
+      push(0.7);
+      for (var n = 1; n <= cards[0].n; n++) { cur.lines = n; push(0.5); }
+      at += 0.6;
+      d.items.forEach(function (it, i) {
+        if (it.at !== cur.stage) { cur.stage = it.at; cur.lines = 0; cur.verdict = false; push(0.75); }
+        cur.card = i + 1; cur.lines = 0; cur.verdict = false; push(0.5);
+        for (var n = 1; n <= cards[i + 1].n; n++) { cur.lines = n; push(0.62); }
+        cur.verdict = true; judged.push(i); push(1.7);
+      });
+      cur.stage = 3; cur.lines = 0; cur.verdict = false; push(0.8);
+      cur.card = d.items.length + 1;
+      for (n = 0; n <= cards[cur.card].n; n++) { cur.lines = n; push(0.5); }
+      total = at; return b;
     }
 
-    function emit(step) {
-      if (step.t === 'stage') {
-        stageEls.forEach(function (el, i) {
-          el.className = 'rp-stage' + (i < step.i ? ' done' : i === step.i ? ' on' : '');
-        });
-        return;
-      }
-      if (step.t === 'sum') { sum.innerHTML = step.x; return; }
-      if (step.t === 'row') {
-        var li = document.createElement('li');
-        li.innerHTML =
-          '<div class="sev" data-s="' + step.s + '">' + BLOCK[step.s - 1].repeat(3) + '</div>' +
-          '<div><span class="rp-name">' + step.n + '</span>' +
-          '<span class="rp-why">' + step.w + '</span></div>' +
-          '<div class="rp-v" data-v="' + step.k + '">' + step.v + '</div>';
-        out.appendChild(li);
-        return;
-      }
-      var d = document.createElement('div');
-      d.className = step.t;
-      if (step.t === 'gap') d.innerHTML = '&nbsp;';
-      else {
-        // hanging indent: wrapped lines stay under their own column
-        var lead = (step.x.match(/^ */) || [''])[0].length;
-        d.textContent = step.x.slice(lead);
-        if (lead) { d.style.paddingLeft = lead + 'ch'; }
-      }
-      log.appendChild(d);
-      log.scrollTop = log.scrollHeight;
+    function row(e) { return '<div class="ln rv-e"><dt>' + e[0] + '</dt><dd><b>' + e[1] + '</b><span>' + (e[2] || '') + '</span></dd></div>'; }
+    function card(cls, html) { var el = document.createElement('article'); el.className = 'rv-card ' + cls; el.innerHTML = html; stage.appendChild(el); return { el: el, l: [].slice.call(el.querySelectorAll('.ln')), get n() { return this.l.length; } }; }
+
+    function build() {
+      stage.innerHTML = ''; queue.innerHTML = ''; rail.innerHTML = ''; log.innerHTML = '';
+      var out = demo.script, first = [], last = [], st = -1, sum = '';
+      out.forEach(function (x) {
+        if (x.t === 'stage') { st = x.i; return; }
+        if (x.t === 'sum') { sum = x.x; return; }
+        if ((x.t === 'dim' || x.t === 'ok') && st === 0) first.push(x.x.trim().replace(demo.intro, '').replace(/^[\s\u00B7]+/, ''));
+        if ((x.t === 'dim' || x.t === 'ok') && st === 3) last.push(x.x.trim());
+      });
+      if (demo.aside) first.push(demo.aside);
+      cards = [card('rv-open', '<h4>' + demo.intro + '</h4><ul>' + first.map(function (x) { return '<li class="ln">' + x + '</li>'; }).join('') + '</ul>')];
+      demo.items.forEach(function (it) {
+        var body = it.ladder
+          ? '<div class="rv-ladder">' + it.ladder.map(function (v, n) {
+              return '<div class="ln rv-bar" data-h="' + v / 30 + '"><b>' + Math.round(v / 30 * 100) + '%</b><i><u></u></i><span>' + ['blatant', 'plausible', 'subtle'][n] + '</span><small>' + v + '/30</small></div>';
+            }).join('') + '</div><p class="ln rv-x">' + it.x + '</p>'
+          : '<dl>' + it.e.map(row).join('') + '</dl>';
+        cards.push(card('rv-item', '<header><span class="sev" data-s="' + it.s + '" aria-label="severity ' + it.s + ' of 4">' + BLOCK[it.s - 1].repeat(3) + '</span><h4>' + it.n + '</h4>' + (it.w ? '<p>' + it.w + '</p>' : '') + '</header>' + body +
+          '<div class="rv-v" data-k="' + it.k + '">' + it.v + '</div>'));
+        var q = document.createElement('button'), i = demo.items.indexOf(it);
+        q.type = 'button'; q.innerHTML = '<span class="sev" data-s="' + it.s + '" aria-hidden="true">' + BLOCK[it.s - 1].repeat(2) + '</span><b>' + it.c + '</b><em data-k="' + it.k + '">' + it.v + '</em>';
+        q.addEventListener('click', function () { inspect(i); });
+        queue.appendChild(q);
+      });
+      [].forEach.call(stage.querySelectorAll('.rv-bar'), function (b) { b.querySelector('u').style.setProperty('--h', b.dataset.h); });
+      cards.push(card('rv-end', '<p class="rv-sum">' + sum + '</p><ul>' + last.map(function (x) { return '<li class="ln">' + x.replace(/ {2,}/g, '  ') + '</li>'; }).join('') + '</ul>'));
+      queue.dataset.n = demo.items.length;
+      demo.stages.forEach(function (s, i) { var li = document.createElement('li'); li.innerHTML = '<b>' + s + '</b><span>' + (demo.rail[i] || '') + '</span>'; rail.appendChild(li); });
+      out.forEach(function (x) {
+        if (x.t === 'stage' || x.t === 'row' || x.t === 'sum') return;
+        var d = document.createElement('div'); d.className = x.t;
+        if (x.t === 'gap') d.innerHTML = '&nbsp;';
+        else { var lead = (x.x.match(/^ */) || [''])[0].length; d.textContent = x.x.slice(lead); if (lead) d.style.paddingLeft = lead + 'ch'; }
+        log.appendChild(d);
+      });
+      beats = plan(demo); now = -1; clock.t = 0; show(0);
     }
 
-    function play(instant) {
-      var demo = DEMOS[active];
-      instant = instant || !G_OK;
-      clearBoard();
-      btn.disabled = true;
-      btn.textContent = instant ? 'replay' : 'running';
-      var finish = function () {
-        stageEls.forEach(function (el) { el.className = 'rp-stage done'; });
-        btn.disabled = false; btn.textContent = 'replay';
-      };
-      if (instant) { demo.script.forEach(emit); finish(); return; }
-      tl = gsap.timeline();
-      var at = 0;
-      demo.script.forEach(function (step) { at += step.d; tl.call(emit, [step], at / 1000); });
-      tl.call(finish, null, (at + 400) / 1000);
+    function show(n) {
+      if (n === now) return;
+      var b = beats[n], p = now < 0 ? null : beats[now]; now = n;
+      if (!p || p.cmd !== b.cmd) { cmd.textContent = b.cmd; cmd.classList.remove('go'); void cmd.offsetWidth; cmd.classList.add('go'); }
+      cards.forEach(function (c, i) {
+        var on = i === b.card; c.el.classList.toggle('up', on); c.el.setAttribute('aria-hidden', String(!on));
+        c.l.forEach(function (l, k) { l.classList.toggle('in', on && k < b.lines); });
+        c.el.classList.toggle('judged', on && b.verdict);
+      });
+      [].forEach.call(rail.children, function (li, i) { li.className = i < b.stage ? 'done' : i === b.stage ? 'on' : ''; });
+      [].forEach.call(queue.children, function (q, i) {
+        q.classList.toggle('done', b.judged.indexOf(i) >= 0); q.classList.toggle('on', b.card === i + 1);
+        q.setAttribute('aria-pressed', String(b.card === i + 1));
+      });
+      if (b.verdict && (!p || !p.verdict || p.card !== b.card) && tw) say.textContent = demo.items[b.card - 1].n + ': ' + demo.items[b.card - 1].v;
+      // the room shows the same moment
+      FIELD.replay && FIELD.replay({
+        run: active, stage: b.stage, pick: b.card >= 1 && b.card <= demo.items.length ? b.card - 1 : -1,
+        fate: demo.items.map(function (it, i) { return { out: it.out, at: it.at, done: b.judged.indexOf(i) >= 0 }; })
+      });
+    }
+    function tick() {
+      var n = beats.length - 1; while (n > 0 && beats[n].at > clock.t + 1e-4) n--;
+      show(n); seek.value = Math.round(clock.t / total * 1000); seek.style.setProperty('--p', clock.t / total * 100 + '%');
+    }
+    function label() { btn.textContent = tw && !tw.paused() ? 'pause' : clock.t >= total - 0.01 ? 'replay' : clock.t > 0 ? 'resume' : 'play'; }
+    function halt() { if (tw) { tw.kill(); tw = null; } label(); }
+    function play() {
+      if (!G_OK || REDUCE) { clock.t = total; tick(); label(); return; }
+      if (clock.t >= total - 0.01) clock.t = 0;
+      if (tw) tw.kill();
+      tw = gsap.to(clock, { t: total, duration: total - clock.t, ease: 'none', onUpdate: tick, onComplete: function () { tw = null; tick(); label(); } });
+      label();
+    }
+    // the finished picture of one entry
+    function inspect(i) {
+      halt(); started = true;
+      for (var n = 0; n < beats.length; n++) if (beats[n].card === i + 1 && beats[n].verdict) { clock.t = beats[n].at; break; }
+      tick(); label();
+      say.textContent = demo.items[i].n + ': ' + demo.items[i].v;
     }
 
     function select(i, autoplay) {
-      if (i === active) return;
-      active = i;
-      var demo = DEMOS[i];
-
+      if (i === active) { if (autoplay && !tw) play(); return; }
+      if (tw) { tw.kill(); tw = null; }
+      active = i; demo = DEMOS[i];
       [].forEach.call(tabs.children, function (t, n) {
         var on = n === i;
-        t.className = 'rp-tab' + (on ? ' on' : '');
-        t.setAttribute('aria-selected', String(on));
-        t.tabIndex = on ? 0 : -1;
+        t.className = 'rp-tab' + (on ? ' on' : ''); t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
       });
-
-      head.textContent = demo.title;
-      blurb.innerHTML = demo.blurb;
-
-      bar.innerHTML = '';
-      stageEls = demo.stages.map(function (name) {
-        var el = document.createElement('span');
-        el.className = 'rp-stage';
-        el.textContent = name;
-        bar.appendChild(el);
-        return el;
-      });
-
-      if (demo.link) {
-        link.href = demo.link.u;
-        link.textContent = demo.link.l + ' \u2197';
-        link.hidden = false;
-      } else { link.hidden = true; }
-
-      clearBoard();
-      btn.textContent = 'run';
-      if (autoplay) play(REDUCE);
+      head.textContent = demo.title; blurb.innerHTML = demo.blurb;
+      if (demo.link) { link.href = demo.link.u; link.textContent = demo.link.l + ' \u2197'; link.hidden = false; } else link.hidden = true;
+      build(); tick(); label();
+      if (autoplay) { started = true; play(); }
     }
 
     if (DEMOS.length > 1) {
-      DEMOS.forEach(function (demo, i) {
+      DEMOS.forEach(function (d, i) {
         var t = document.createElement('button');
         t.type = 'button'; t.className = 'rp-tab';
-        t.setAttribute('role', 'tab'); t.textContent = demo.tab;
-        t.addEventListener('click', function () { select(i, true); });
+        t.setAttribute('role', 'tab'); t.textContent = d.tab;
+        t.addEventListener('click', function () {
+          select(i, true);
+          // on a short window the player sits below its tabs: bring all of it up
+          if (wrap.querySelector('.rv-ctl').getBoundingClientRect().bottom > innerHeight - 8) wrap.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' });
+        });
         t.addEventListener('keydown', function (e) {
           var n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -1;
           if (n < 0 || n >= DEMOS.length) return;
@@ -702,11 +724,18 @@
     } else { tabs.hidden = true; }
 
     select(0, false);
-    btn.addEventListener('click', function () { play(REDUCE); });
+    btn.addEventListener('click', function () { started = true; if (tw && !tw.paused()) { halt(); } else play(); });
+    seek.addEventListener('input', function () { started = true; halt(); clock.t = seek.value / 1000 * total; tick(); label(); });
+    wrap.querySelector('.rv-raw').addEventListener('toggle', function () { if (G_OK) ST.refresh(); });
 
-    if (REDUCE || !G_OK) { play(true); return; }
-    // runs once, the first time the player is mostly on screen
-    ST.create({ trigger: wrap, start: 'top 80%', once: true, onEnter: function () { play(false); } });
+    if (REDUCE || !G_OK) { play(); return; }
+    // starts the first time it is properly on screen, and waits while it is not
+    ST.create({ trigger: wrap, start: 'top 62%', once: true, onEnter: function () { if (!started) { started = true; play(); } } });
+    ST.create({ trigger: wrap, start: 'top bottom', end: 'bottom top', onToggle: function (s) {
+      if (s.isActive) { if (away && tw) tw.resume(); away = false; }
+      else if (tw && !tw.paused()) { tw.pause(); away = true; }
+      label();
+    } });
   })();
 
 
@@ -1467,7 +1496,7 @@
         var rix = +(e.target.closest('[data-replay]').getAttribute('data-replay')) || 0;
         close();
         setTimeout(function () {
-          var sec = document.getElementById('replay-sec');
+          var sec = document.getElementById('replay');
           if (sec) sec.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' });
           var tabsEl = document.querySelectorAll('.rp-tab'); if (tabsEl[rix]) tabsEl[rix].click();
         }, REDUCE ? 20 : 260);
