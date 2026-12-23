@@ -2119,3 +2119,6 @@ section.pane:not(#hero) > .eyebrow.scr-plate{
 #hero #scrollcue{ left:0; right:0; width:max-content; margin:0 auto; }
 
 .feat .f-links{ border-top:0; margin-top:0; }
+
+/* short windows: the terminal would print over the knot, so it steps aside */
+@media (max-height:880px){ #hero #typed{ display:none; } }
